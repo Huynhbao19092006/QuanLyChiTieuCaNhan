@@ -1,1 +1,0 @@
-"""Category card component namespace."""

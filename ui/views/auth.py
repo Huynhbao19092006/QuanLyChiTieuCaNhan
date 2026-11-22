@@ -1,7 +1,7 @@
 """Trang đăng nhập và đăng ký."""
 
+import time
 import streamlit as st
-import streamlit_antd_components as sac
 
 from api_client import (
     register as api_register,
@@ -9,68 +9,75 @@ from api_client import (
     get_current_user,
     logout as api_logout,
 )
+from components.auth_lamp import auth_lamp
 from ui.helpers import get_api_error
 from ui.notifications import queue_notification, show_notification
 
 
 def show_auth_page():
-    left, right = st.columns([0.9, 1.1], gap="large")
+    if "auth_lamp_on" not in st.session_state:
+        st.session_state.auth_lamp_on = False
+    if "auth_mode" not in st.session_state:
+        st.session_state.auth_mode = "login"
+    if "auth_closing" not in st.session_state:
+        st.session_state.auth_closing = False
+    if st.session_state.auth_mode not in ("login", "register"):
+        st.session_state.auth_mode = "login"
 
-    with left:
+    component_value = auth_lamp(
+        lamp_on=bool(st.session_state.auth_lamp_on),
+        key="auth_lamp",
+    )
+
+    if isinstance(component_value, dict):
+        selected_lamp_on = component_value.get("lamp_on")
+        if isinstance(selected_lamp_on, bool):
+            previous_lamp_on = st.session_state.auth_lamp_on
+            st.session_state.auth_lamp_on = selected_lamp_on
+            if selected_lamp_on != previous_lamp_on:
+                if not selected_lamp_on:
+                    st.session_state.auth_mode = "login"
+                    st.session_state.auth_closing = True
+                else:
+                    st.rerun()
+
+    if not st.session_state.auth_lamp_on and not st.session_state.auth_closing:
+        return
+
+    if st.session_state.auth_closing:
+        panel_key = "auth_form_panel_closing"
+    else:
+        panel_key = "auth_form_panel"
+
+    with st.container(border=True, key=panel_key):
         st.markdown(
             """
-            <div class="auth-showcase">
-                <div class="auth-logo">₫</div>
-                <p class="auth-eyebrow">
-                    <span></span> TÀI CHÍNH CÁ NHÂN
-                </p>
-                <h1>Kiểm soát chi tiêu,<br>làm chủ tương lai.</h1>
-                <p class="auth-lead">
-                    Theo dõi thu nhập, chi tiêu và mục tiêu tài chính
-                    trong một không gian rõ ràng, riêng tư.
-                </p>
-                <div class="auth-benefits">
-                    <div><span>✓</span> Quản lý giao dịch tập trung</div>
-                    <div><span>✓</span> Phân tích tài chính trực quan</div>
-                    <div><span>✓</span> Dữ liệu cá nhân an toàn</div>
-                </div>
-                <div class="auth-preview" aria-hidden="true">
-                    <div class="auth-preview-heading">
-                        <span class="auth-preview-icon">✦</span>
-                        <span>
-                            <strong>Mọi thứ trong tầm tay</strong>
-                            <small>Một không gian cho tài chính cá nhân</small>
-                        </span>
-                    </div>
-                    <div class="auth-preview-modules">
-                        <span><i>↔</i> Giao dịch</span>
-                        <span><i>◈</i> Danh mục</span>
-                        <span><i>◷</i> Ngân sách</span>
-                    </div>
-                </div>
+            <div class="auth-brand">
+                <span class="auth-brand-mark">₫</span>
+                <span>
+                    <strong>Quản lý chi tiêu cá nhân</strong>
+                    <small>Tài chính rõ ràng · Cuộc sống chủ động</small>
+                </span>
             </div>
+            <div class="auth-form-transition auth-mode-enter"></div>
             """,
             unsafe_allow_html=True,
         )
 
-    with right:
-        active_tab = sac.tabs(
-            ["Đăng nhập", "Đăng ký"],
-            index=0,
-            variant="outline",
-            color="#df527f",
-            use_container_width=True,
-            key="auth_tabs",
-        )
-        if active_tab == "Đăng nhập":
+        if st.session_state.auth_mode == "login":
             _show_login_form()
         else:
             _show_register_form()
 
+    if st.session_state.auth_closing:
+        time.sleep(0.65)
+        st.session_state.auth_closing = False
+        st.rerun()
+
 
 def _show_login_form():
-    st.subheader("Chào mừng trở lại")
-    st.caption("Đăng nhập để tiếp tục quản lý tài chính.")
+    st.subheader("Welcome back")
+    st.caption("Sign in để tiếp tục quản lý tài chính.")
 
     username = st.text_input(
         "Tên đăng nhập",
@@ -85,9 +92,10 @@ def _show_login_form():
     )
 
     if st.button(
-        "Đăng nhập",
+        "Sign In",
         type="primary",
         width="stretch",
+        key="auth_submit_login",
     ):
         if not username.strip() or not password:
             st.warning("Vui lòng nhập tên đăng nhập và mật khẩu.")
@@ -124,10 +132,22 @@ def _show_login_form():
             except Exception as error:
                 st.error(f"Không thể đăng nhập: {error}")
 
+    switch_cols = st.columns([1, 1])
+    with switch_cols[0]:
+        st.caption("New here?")
+    with switch_cols[1]:
+        if st.button(
+            "Sign Up",
+            width="stretch",
+            key="auth_switch_register",
+        ):
+            st.session_state.auth_mode = "register"
+            st.rerun()
+
 
 def _show_register_form():
-    st.subheader("Tạo tài khoản mới")
-    st.caption("Đăng ký để bắt đầu sử dụng hệ thống.")
+    st.subheader("Create account")
+    st.caption("Sign up để bắt đầu sử dụng hệ thống.")
 
     new_username = st.text_input(
         "Tên đăng nhập",
@@ -153,9 +173,10 @@ def _show_register_form():
     )
 
     if st.button(
-        "Tạo tài khoản",
+        "Sign Up",
         type="primary",
         width="stretch",
+        key="auth_submit_register",
     ):
         if not new_username.strip():
             st.error("Vui lòng nhập tên đăng nhập.")
@@ -188,3 +209,11 @@ def _show_register_form():
 
             except Exception as error:
                 st.error(f"Không thể đăng ký: {error}")
+
+    if st.button(
+        "Back to Sign In",
+        width="stretch",
+        key="auth_switch_login",
+    ):
+        st.session_state.auth_mode = "login"
+        st.rerun()

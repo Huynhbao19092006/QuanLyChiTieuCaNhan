@@ -14,6 +14,18 @@ def init_session():
     Phải gọi ở mỗi lần Streamlit chạy lại script (không đặt ở mức module,
     vì module chỉ được import một lần).
     """
+    if "auth_session_initialized" not in st.session_state:
+        st.session_state.auth_session_initialized = True
+        st.session_state.auth_lamp_on = False
+        st.session_state.auth_mode = "login"
+    else:
+        if "auth_lamp_on" not in st.session_state:
+            st.session_state.auth_lamp_on = False
+        if not isinstance(st.session_state.auth_lamp_on, bool):
+            st.session_state.auth_lamp_on = False
+        if st.session_state.auth_mode not in ("login", "register"):
+            st.session_state.auth_mode = "login"
+
     if "user" not in st.session_state:
         st.session_state.user = None
 

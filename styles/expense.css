@@ -1,7 +1,0 @@
-[data-testid="stMetric"] {
-    border-top: 3px solid var(--danger);
-}
-
-.stButton > button[kind="primary"] {
-    background: var(--danger);
-}

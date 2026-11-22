@@ -65,24 +65,28 @@ QuanLyChiTieuCaNhan/
 │   ├── ui_helpers.py
 │   └── validators.py
 │
-├── pages/
-│   ├── auth.py
-│   ├── dashboard.py
-│   ├── transactions.py
-│   ├── categories.py
-│   ├── budget.py
-│   ├── statistics.py
-│   ├── profile.py
-│   └── export.py
-│
 ├── components/
-│   ├── sidebar.py
-│   ├── stat_cards.py
-│   ├── charts.py
-│   ├── transaction_table.py
-│   ├── transaction_form.py
-│   ├── category_card.py
-│   └── notifications.py
+│   └── auth_sun_moon/
+│       ├── index.html
+│       ├── style.css
+│       ├── main.js
+│       └── __init__.py
+│
+├── ui/
+│   ├── views/
+│   │   ├── auth.py
+│   │   ├── dashboard.py
+│   │   ├── transactions.py
+│   │   ├── categories.py
+│   │   ├── budget.py
+│   │   ├── statistics.py
+│   │   ├── profile.py
+│   │   └── export.py
+│   ├── helpers.py
+│   ├── layout.py
+│   ├── notifications.py
+│   ├── session.py
+│   └── styles.py
 │
 ├── styles/
 │   ├── style.css
@@ -90,12 +94,10 @@ QuanLyChiTieuCaNhan/
 │   ├── dashboard.css
 │   ├── transactions.css
 │   ├── income.css
-│   ├── expense.css
 │   ├── categories.css
 │   ├── statistics.css
 │   ├── export.css
-│   ├── profile.css
-│   └── style_backup.css
+│   └── profile.css
 │
 ├── data/
 │
