@@ -12,8 +12,8 @@ PAGE_STYLES = {
     "Tổng quan": "dashboard.css",
     "Giao dịch": "transactions.css",
     "Thu nhập": "income.css",
-    "Chi tiêu": "expense.css",
     "Danh mục": "categories.css",
+    "Ngân sách": "budget.css",
     "Thống kê": "statistics.css",
     "Xuất dữ liệu": "export.css",
     "Hồ sơ cá nhân": "profile.css",
@@ -52,8 +52,8 @@ def apply_page_styles():
     """Nạp CSS phù hợp với trạng thái đăng nhập và trang hiện tại."""
     if st.session_state.logged_in:
         current_page = st.session_state.get(
-            "main_navigation",
-            "Tổng quan",
+            "desktop_navigation",
+            st.session_state.get("main_navigation", "Tổng quan"),
         )
         page_style = PAGE_STYLES.get(current_page)
         load_css([page_style] if page_style else [])

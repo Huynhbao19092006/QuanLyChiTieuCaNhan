@@ -5,16 +5,19 @@ from io import StringIO
 
 import pandas as pd
 import streamlit as st
+import streamlit_antd_components as sac
 
 from api_client import (
     create_transaction_api,
     update_transaction_api,
     delete_transaction_api,
 )
+from ui.components import show_empty_state
 from ui.helpers import (
     category_label,
     category_lookup_by_id_and_type,
     category_name,
+    category_visual,
     filter_transactions_by_type,
     format_money,
     get_api_error,
@@ -74,20 +77,28 @@ def show_transactions(transaction_type=None):
             f"{category_count} bản ghi."
         )
 
-    tab_add, tab_list, tab_import = st.tabs([
+    tab_labels = [
         (
-            "➕ Thêm thu nhập"
+            "Thêm thu nhập"
             if page_transaction_type == "income"
-            else "➕ Thêm chi tiêu"
+            else "Thêm chi tiêu"
             if page_transaction_type == "expense"
-            else "➕ Thêm giao dịch"
+            else "Thêm giao dịch"
         ),
-        "📋 Danh sách giao dịch",
-        "📥 Nhập CSV",
-    ])
+        "Danh sách giao dịch",
+        "Nhập CSV",
+    ]
+    active_tab = sac.tabs(
+        tab_labels,
+        index=0,
+        variant="outline",
+        color="#df527f",
+        use_container_width=True,
+        key=f"{page_transaction_type or 'all'}_transaction_tabs_antd",
+    )
 
     # THÊM GIAO DỊCH
-    with tab_add:
+    if active_tab == tab_labels[0]:
         st.subheader("Tạo giao dịch mới")
         category_load_error = st.session_state.get(
             "category_load_error"
@@ -95,13 +106,19 @@ def show_transactions(transaction_type=None):
 
         selected_transaction_type = page_transaction_type
         if not is_filtered_page:
-            selected_transaction_type = st.selectbox(
-                "Loại giao dịch",
-                ["expense", "income"],
-                format_func=lambda value: (
-                    "Chi tiêu" if value == "expense" else "Thu nhập"
-                ),
-                key="all_add_transaction_type",
+            selected_transaction_type_label = sac.segmented(
+                ["Chi tiêu", "Thu nhập"],
+                label="Loại giao dịch",
+                index=0,
+                size="sm",
+                color="#df527f",
+                use_container_width=True,
+                key="all_add_transaction_type_antd",
+            )
+            selected_transaction_type = (
+                "expense"
+                if selected_transaction_type_label == "Chi tiêu"
+                else "income"
             )
 
         with st.form(
@@ -156,7 +173,10 @@ def show_transactions(transaction_type=None):
             amount = st.number_input(
                 "Số tiền (VNĐ)",
                 min_value=0,
+                value=None,
                 step=10000,
+                placeholder="0",
+                key=f"add_amount_{page_transaction_type or 'all'}",
             )
             description = st.text_input(
                 "Mô tả",
@@ -183,7 +203,7 @@ def show_transactions(transaction_type=None):
                         "Bạn cần tạo danh mục phù hợp trước. "
                         "Danh mục thu nhập và chi tiêu được tách riêng."
                     )
-                elif amount <= 0:
+                elif amount is None or amount <= 0:
                     st.error("Số tiền phải lớn hơn 0.")
                 else:
                     try:
@@ -219,7 +239,7 @@ def show_transactions(transaction_type=None):
                         st.error(f"Không thể lưu giao dịch: {error}")
 
     # DANH SÁCH, SỬA VÀ XÓA GIAO DỊCH
-    with tab_list:
+    elif active_tab == tab_labels[1]:
         st.subheader("Danh sách giao dịch")
 
         search_text = st.text_input(
@@ -228,9 +248,13 @@ def show_transactions(transaction_type=None):
             key=f"{page_transaction_type or 'all'}_transaction_search",
         )
         if not is_filtered_page:
-            filter_type = st.selectbox(
-                "Lọc theo loại",
+            filter_type = sac.segmented(
                 ["Tất cả", "Thu nhập", "Chi tiêu"],
+                label="Lọc theo loại",
+                index=0,
+                size="sm",
+                color="#df527f",
+                use_container_width=True,
                 key="all_transaction_type_filter",
             )
         else:
@@ -365,7 +389,58 @@ def show_transactions(transaction_type=None):
                 key=lambda item: item.transaction_date,
                 reverse=True,
             )
-            df = transaction_dataframe(filtered, categories)
+            page_size = 10
+            page_key = (
+                f"{page_transaction_type or 'all'}_transaction_page"
+            )
+            total_pages = max(
+                1,
+                (len(filtered) + page_size - 1) // page_size,
+            )
+            current_page = min(
+                max(st.session_state.get(page_key, 1), 1),
+                total_pages,
+            )
+            selected_page = sac.pagination(
+                total=len(filtered),
+                index=current_page,
+                page_size=page_size,
+                align="center",
+                size="sm",
+                radius="md",
+                variant="light",
+                color="#df527f",
+                show_total=True,
+                key=f"{page_key}_antd",
+            )
+            current_page = min(
+                max(int(selected_page), 1),
+                total_pages,
+            )
+            st.session_state[page_key] = current_page
+            page_start = (current_page - 1) * page_size
+            visible_transactions = filtered[
+                page_start:page_start + page_size
+            ]
+
+            df = transaction_dataframe(
+                visible_transactions,
+                categories,
+            )
+            category_icons = [
+                category_visual(
+                    category_name(item.category_id, categories),
+                    item.transaction_type,
+                )[0]
+                for item in visible_transactions
+            ]
+            df["Danh mục"] = [
+                f"{icon} {category_name(item.category_id, categories)}"
+                for icon, item in zip(
+                    category_icons,
+                    visible_transactions,
+                )
+            ]
             st.dataframe(
                 df,
                 width="stretch",
@@ -380,7 +455,7 @@ def show_transactions(transaction_type=None):
                     f"#{item.id} - {item.transaction_date} - "
                     f"{item.description or 'Không có mô tả'}"
                 ): item
-                for item in filtered
+                for item in visible_transactions
             }
             selected_label = st.selectbox(
                 "Chọn giao dịch",
@@ -534,10 +609,14 @@ def show_transactions(transaction_type=None):
                 except Exception as error:
                     st.error(f"Không thể xóa giao dịch: {error}")
         else:
-            st.info("Không tìm thấy giao dịch phù hợp.")
+            show_empty_state(
+                "Không tìm thấy giao dịch",
+                "Thử đổi từ khóa hoặc điều kiện lọc.",
+                icon="FileSearchOutlined",
+            )
 
     # NHẬP GIAO DỊCH TỪ CSV
-    with tab_import:
+    else:
         st.subheader("Nhập giao dịch từ CSV")
         st.caption(
             "File CSV cần có các cột: "

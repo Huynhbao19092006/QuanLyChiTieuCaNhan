@@ -1,11 +1,15 @@
-"""Budget domain service boundary.
+"""Budget domain validation."""
 
-This module is deliberately small until the backend exposes budget tables and
-endpoints. Keeping the boundary now prevents UI code from coupling to storage.
-"""
+from decimal import Decimal, InvalidOperation
 
 
 def validate_budget_amount(amount):
-    if amount is None or amount <= 0:
+    try:
+        value = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError):
+        return False, "Ngân sách phải là số tiền hợp lệ."
+
+    if not value.is_finite() or value <= 0:
         return False, "Ngân sách phải lớn hơn 0."
+
     return True, ""

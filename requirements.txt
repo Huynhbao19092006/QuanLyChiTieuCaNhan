@@ -1,5 +1,6 @@
 
 streamlit
+streamlit-antd-components==0.3.2
 fastapi
 uvicorn[standard]
 python-multipart
@@ -13,6 +14,7 @@ python-dotenv
 pandas
 numpy
 matplotlib
+plotly>=5.24,<7
 
 PyJWT
 passlib[argon2]

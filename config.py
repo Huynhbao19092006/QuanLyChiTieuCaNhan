@@ -95,5 +95,6 @@ OAUTH2_SCOPES = {
     "me": "Truy cập thông tin tài khoản cá nhân",
     "transactions": "Quản lý giao dịch cá nhân",
     "categories": "Quản lý danh mục cá nhân",
+    "budgets": "Quản lý ngân sách cá nhân",
     "admin": "Quyền quản trị hệ thống"
 }

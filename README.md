@@ -10,6 +10,7 @@ Dự án được xây dựng bằng Python, sử dụng Streamlit để phát t
 
 - **Python:** Ngôn ngữ lập trình chính.
 - **Streamlit:** Xây dựng giao diện người dùng.
+- **streamlit-antd-components:** Thành phần điều hướng theo Ant Design.
 - **FastAPI:** Xây dựng REST API.
 - **SQLModel / SQLAlchemy:** Quản lý dữ liệu.
 - **PostgreSQL (Neon):** Lưu trữ dữ liệu trực tuyến.
@@ -26,6 +27,7 @@ Dự án được xây dựng bằng Python, sử dụng Streamlit để phát t
 - Theo dõi lịch sử giao dịch.
 - Thống kê thu nhập, chi tiêu và số dư.
 - Trực quan hóa dữ liệu bằng biểu đồ.
+- Theo dõi ngân sách theo danh mục và xu hướng chi tiêu hàng tháng.
 - Nhập dữ liệu từ CSV.
 - Xuất dữ liệu sang Excel.
 - Quản lý dữ liệu thông qua API.
@@ -100,10 +102,10 @@ QuanLyChiTieuCaNhan/
 └── venv/
 ```
 
-`main.py` là entry point tối giản của Streamlit. `app.py` chỉ khởi tạo session,
-nạp CSS và điều hướng tới các trang. `legacy_ui.py` chỉ còn là marker tương
-thích 7 dòng; toàn bộ mã thực thi đã được chuyển sang `pages/`, `components/`,
-`services/` và `utils/`. Giao diện dùng CSS chung và CSS theo trang.
+`main.py` là entry point chính của Streamlit. `app.py` là launcher tương thích
+chuyển tiếp tới `main.py`, nên có thể khởi chạy ứng dụng từ một trong hai tệp.
+`legacy_ui.py` chỉ còn là marker tương thích; giao diện hiện tại nằm trong
+`ui/`, với các dịch vụ và tiện ích dùng chung trong `services/` và `utils/`.
 
 ## 5. Cài đặt dự án
 

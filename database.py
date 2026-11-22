@@ -133,7 +133,7 @@ def check_database_connection():
 
 def create_db_and_tables():
 
-    from models import User, Category, Transaction
+    from models import Budget, User, Category, Transaction
 
     success, message = check_database_connection()
 

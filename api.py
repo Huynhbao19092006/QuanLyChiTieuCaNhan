@@ -23,7 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from database import engine, create_db_and_tables
-from models import User, Category, Transaction
+from models import Budget, User, Category, Transaction
 
 from auth import (
     oauth2_scheme,
@@ -152,6 +152,26 @@ class TransactionRead(BaseModel):
     category_id: int
 
 
+class BudgetCreate(BaseModel):
+    category_id: int = Field(gt=0)
+    year: int = Field(ge=2000, le=9999)
+    month: int = Field(ge=1, le=12)
+    amount: Decimal = Field(gt=0)
+
+
+class BudgetUpdate(BaseModel):
+    amount: Decimal = Field(gt=0)
+
+
+class BudgetRead(BaseModel):
+    id: int
+    category_id: int
+    category_name: str
+    year: int
+    month: int
+    amount: Decimal
+
+
 # =====================================================
 # 6. HÀM CHUẨN HÓA DỮ LIỆU
 # =====================================================
@@ -172,6 +192,17 @@ def category_to_dict(category: Category):
         "id": category.id,
         "name": category.name,
         "category_type": category.category_type,
+    }
+
+
+def budget_to_dict(budget: Budget, category: Category):
+    return {
+        "id": budget.id,
+        "category_id": budget.category_id,
+        "category_name": category.name,
+        "year": budget.year,
+        "month": budget.month,
+        "amount": budget.amount,
     }
 
 
@@ -273,6 +304,7 @@ def login_for_access_token(
         "me",
         "transactions",
         "categories",
+        "budgets",
     }
 
     if not set(form_data.scopes).issubset(allowed_scopes):
@@ -604,6 +636,23 @@ def update_category(
             detail="Không tìm thấy danh mục.",
         )
 
+    if category_data.category_type != category.category_type:
+        linked_budget = session.exec(
+            select(Budget).where(
+                Budget.category_id == category_id,
+                Budget.user_id == current_user.id,
+            )
+        ).first()
+
+        if linked_budget:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Không thể đổi loại danh mục đang có ngân sách. "
+                    "Hãy xóa ngân sách trước."
+                ),
+            )
+
     name = category_data.name.strip()
 
     if not name:
@@ -665,6 +714,22 @@ def delete_category(
             detail="Không tìm thấy danh mục.",
         )
 
+    linked_budget = session.exec(
+        select(Budget).where(
+            Budget.category_id == category_id,
+            Budget.user_id == current_user.id,
+        )
+    ).first()
+
+    if linked_budget:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Không thể xóa danh mục đang có ngân sách. "
+                "Hãy xóa ngân sách trước."
+            ),
+        )
+
     linked_transaction = session.exec(
         select(Transaction).where(
             Transaction.category_id == category_id,
@@ -687,6 +752,210 @@ def delete_category(
     return {
         "message": "Xóa danh mục thành công."
     }
+
+
+def get_owned_budget(
+    session: Session,
+    budget_id: int,
+    user_id: int,
+):
+    return session.exec(
+        select(Budget).where(
+            Budget.id == budget_id,
+            Budget.user_id == user_id,
+        )
+    ).first()
+
+
+@app.get(
+    "/budgets",
+    response_model=list[BudgetRead],
+    tags=["budgets"],
+)
+def read_budgets(
+    year: int = Query(ge=2000, le=9999),
+    month: int = Query(ge=1, le=12),
+    current_user: User = Security(
+        get_current_user,
+        scopes=["budgets"],
+    ),
+    session: Session = Depends(get_db),
+):
+    budgets = session.exec(
+        select(Budget)
+        .where(
+            Budget.user_id == current_user.id,
+            Budget.year == year,
+            Budget.month == month,
+        )
+        .order_by(Budget.category_id)
+    ).all()
+
+    if not budgets:
+        return []
+
+    category_ids = {budget.category_id for budget in budgets}
+    categories = session.exec(
+        select(Category).where(
+            Category.user_id == current_user.id,
+            Category.id.in_(category_ids),
+        )
+    ).all()
+    category_by_id = {
+        category.id: category
+        for category in categories
+    }
+
+    return [
+        budget_to_dict(budget, category_by_id[budget.category_id])
+        for budget in budgets
+        if budget.category_id in category_by_id
+    ]
+
+
+@app.post(
+    "/budgets",
+    response_model=BudgetRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["budgets"],
+)
+def create_budget(
+    budget_data: BudgetCreate,
+    current_user: User = Security(
+        get_current_user,
+        scopes=["budgets"],
+    ),
+    session: Session = Depends(get_db),
+):
+    category = get_owned_category(
+        session,
+        budget_data.category_id,
+        current_user.id,
+    )
+
+    if category is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy danh mục.",
+        )
+
+    if category.category_type != "expense":
+        raise HTTPException(
+            status_code=400,
+            detail="Ngân sách chỉ áp dụng cho danh mục chi tiêu.",
+        )
+
+    existing_budget = session.exec(
+        select(Budget).where(
+            Budget.user_id == current_user.id,
+            Budget.category_id == budget_data.category_id,
+            Budget.year == budget_data.year,
+            Budget.month == budget_data.month,
+        )
+    ).first()
+
+    if existing_budget:
+        raise HTTPException(
+            status_code=409,
+            detail="Danh mục này đã có ngân sách trong tháng đã chọn.",
+        )
+
+    budget = Budget(
+        user_id=current_user.id,
+        category_id=budget_data.category_id,
+        year=budget_data.year,
+        month=budget_data.month,
+        amount=budget_data.amount,
+    )
+    session.add(budget)
+
+    try:
+        session.commit()
+        session.refresh(budget)
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Danh mục này đã có ngân sách trong tháng đã chọn.",
+        )
+
+    return budget_to_dict(budget, category)
+
+
+@app.put(
+    "/budgets/{budget_id}",
+    response_model=BudgetRead,
+    tags=["budgets"],
+)
+def update_budget(
+    budget_id: int,
+    budget_data: BudgetUpdate,
+    current_user: User = Security(
+        get_current_user,
+        scopes=["budgets"],
+    ),
+    session: Session = Depends(get_db),
+):
+    budget = get_owned_budget(
+        session,
+        budget_id,
+        current_user.id,
+    )
+
+    if budget is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy ngân sách.",
+        )
+
+    category = get_owned_category(
+        session,
+        budget.category_id,
+        current_user.id,
+    )
+
+    if category is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy danh mục cho ngân sách.",
+        )
+
+    budget.amount = budget_data.amount
+    session.add(budget)
+    session.commit()
+    session.refresh(budget)
+
+    return budget_to_dict(budget, category)
+
+
+@app.delete(
+    "/budgets/{budget_id}",
+    tags=["budgets"],
+)
+def delete_budget(
+    budget_id: int,
+    current_user: User = Security(
+        get_current_user,
+        scopes=["budgets"],
+    ),
+    session: Session = Depends(get_db),
+):
+    budget = get_owned_budget(
+        session,
+        budget_id,
+        current_user.id,
+    )
+
+    if budget is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy ngân sách.",
+        )
+
+    session.delete(budget)
+    session.commit()
+
+    return {"message": "Xóa ngân sách thành công."}
 
 
 # =====================================================

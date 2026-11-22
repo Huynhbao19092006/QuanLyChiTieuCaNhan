@@ -135,7 +135,8 @@ def login(username, password, scopes=None):
         scopes = [
             "me",
             "categories",
-            "transactions"
+            "transactions",
+            "budgets",
         ]
 
     try:
@@ -285,6 +286,61 @@ def delete_category_api(category_id):
     return _request(
         "DELETE",
         f"/categories/{int(category_id)}"
+    )
+
+
+def get_budgets_api(year, month):
+    return _request(
+        "GET",
+        "/budgets",
+        params={
+            "year": int(year),
+            "month": int(month),
+        },
+    )
+
+
+def create_budget_api(category_id, amount, year, month):
+    try:
+        amount = Decimal(str(amount))
+    except (InvalidOperation, ValueError):
+        return False, "Số tiền ngân sách không hợp lệ."
+
+    if not amount.is_finite() or amount <= 0:
+        return False, "Ngân sách phải lớn hơn 0."
+
+    return _request(
+        "POST",
+        "/budgets",
+        json={
+            "category_id": int(category_id),
+            "amount": str(amount),
+            "year": int(year),
+            "month": int(month),
+        },
+    )
+
+
+def update_budget_api(budget_id, amount):
+    try:
+        amount = Decimal(str(amount))
+    except (InvalidOperation, ValueError):
+        return False, "Số tiền ngân sách không hợp lệ."
+
+    if not amount.is_finite() or amount <= 0:
+        return False, "Ngân sách phải lớn hơn 0."
+
+    return _request(
+        "PUT",
+        f"/budgets/{int(budget_id)}",
+        json={"amount": str(amount)},
+    )
+
+
+def delete_budget_api(budget_id):
+    return _request(
+        "DELETE",
+        f"/budgets/{int(budget_id)}",
     )
 
 

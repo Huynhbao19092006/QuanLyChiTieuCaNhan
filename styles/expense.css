@@ -1,7 +1,7 @@
 [data-testid="stMetric"] {
-    border-top: 3px solid #df6868;
+    border-top: 3px solid var(--danger);
 }
 
 .stButton > button[kind="primary"] {
-    background: #df6868;
+    background: var(--danger);
 }

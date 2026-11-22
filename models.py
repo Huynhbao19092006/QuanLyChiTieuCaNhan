@@ -4,7 +4,12 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlmodel import SQLModel, Field
-from sqlalchemy import Column, Numeric, CheckConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Numeric,
+    UniqueConstraint,
+)
 
 
 # ==================================================
@@ -145,6 +150,66 @@ class Transaction(SQLModel, table=True):
     transaction_date: date = Field(
         default_factory=date.today,
         index=True
+    )
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
+# ==================================================
+# 4. BUDGET - NGÂN SÁCH THEO DANH MỤC VÀ THÁNG
+# ==================================================
+
+class Budget(SQLModel, table=True):
+
+    __tablename__ = "budget"
+
+    __table_args__ = (
+        CheckConstraint(
+            "amount > 0",
+            name="ck_budget_amount_positive",
+        ),
+        CheckConstraint(
+            "month BETWEEN 1 AND 12",
+            name="ck_budget_month_range",
+        ),
+        CheckConstraint(
+            "year BETWEEN 2000 AND 9999",
+            name="ck_budget_year_range",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "category_id",
+            "year",
+            "month",
+            name="uq_budget_user_category_period",
+        ),
+    )
+
+    id: Optional[int] = Field(
+        default=None,
+        primary_key=True,
+    )
+
+    user_id: int = Field(
+        foreign_key="user.id",
+        index=True,
+    )
+
+    category_id: int = Field(
+        foreign_key="category.id",
+        index=True,
+    )
+
+    year: int
+    month: int
+
+    amount: Decimal = Field(
+        sa_column=Column(
+            Numeric(18, 2),
+            nullable=False,
+        )
     )
 
     created_at: datetime = Field(

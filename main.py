@@ -16,11 +16,17 @@ from ui.styles import apply_page_styles  # noqa: E402
 from ui.views.auth import show_auth_page  # noqa: E402
 
 
-init_session()
-apply_page_styles()
-flush_notifications()
+def run_app():
+    """Render the authenticated app or login screen."""
+    init_session()
+    apply_page_styles()
+    flush_notifications()
 
-if st.session_state.logged_in and st.session_state.user:
-    show_main_app()
-else:
-    show_auth_page()
+    if st.session_state.logged_in and st.session_state.user:
+        show_main_app()
+    else:
+        show_auth_page()
+
+
+if __name__ == "__main__":
+    run_app()

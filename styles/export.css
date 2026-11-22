@@ -3,6 +3,15 @@
     margin-bottom: 8px;
 }
 
+[data-testid="stVerticalBlockBorderWrapper"] h3 {
+    margin-top: 0;
+}
+
+.stDownloadButton > button {
+    min-height: 46px;
+    font-weight: 650;
+}
+
 .stDownloadButton > button {
     background: var(--surface);
     border: 1px solid var(--primary);
@@ -10,5 +19,5 @@
 }
 
 .stDownloadButton > button:hover {
-    background: #134e4a;
+    background: var(--primary-soft);
 }

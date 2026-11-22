@@ -1,5 +1,12 @@
 [server]
 headless = true
 
+[theme]
+base = "light"
+primaryColor = "#e85d87"
+backgroundColor = "#fffaf5"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#262626"
+
 [client]
 showSidebarNavigation = false

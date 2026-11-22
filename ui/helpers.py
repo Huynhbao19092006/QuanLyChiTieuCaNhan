@@ -1,11 +1,12 @@
 """Hàm hỗ trợ: định dạng, chuyển đổi dữ liệu API, tải dữ liệu, biểu đồ."""
 
+import html
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
-import altair as alt
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from api_client import (
@@ -194,6 +195,29 @@ def category_name(category_id, categories):
     return "Không xác định"
 
 
+def category_visual(name, category_type):
+    """Return a display icon and accent color without changing stored data."""
+    normalized_name = str(name).strip().casefold()
+    visual_rules = [
+        (("ăn", "food", "cafe", "cà phê", "nhà hàng"), "🍜", "#ef9b55"),
+        (("xe", "xăng", "di chuyển", "transport"), "🚗", "#7589df"),
+        (("mua sắm", "shopping", "quần áo"), "🛍️", "#d879a6"),
+        (("nhà", "hóa đơn", "điện", "nước"), "🏠", "#54a69a"),
+        (("sức khỏe", "y tế", "health"), "✚", "#e47478"),
+        (("giải trí", "du lịch", "entertainment"), "✦", "#9779cf"),
+        (("lương", "salary", "thu nhập"), "↗", "#48a77e"),
+        (("thưởng", "bonus"), "★", "#d7a536"),
+    ]
+
+    for keywords, icon, color in visual_rules:
+        if any(keyword in normalized_name for keyword in keywords):
+            return icon, color
+
+    if category_type == "income":
+        return "↗", "#48a77e"
+    return "◈", "#df527f"
+
+
 def category_label(category):
     """Nhãn hiển thị có ID để phân biệt danh mục trùng tên."""
     category_type_label = (
@@ -264,8 +288,56 @@ def transaction_dataframe(transactions, categories):
     )
 
 
-def build_monthly_cashflow_chart(transactions, categories):
-    """Tạo biểu đồ cột nhóm thu nhập và chi tiêu theo tháng."""
+def budget_usage_rows(budgets, transactions, year, month):
+    """Combine monthly budgets with matching expense totals."""
+    spent_by_category = {}
+
+    for transaction in transactions:
+        transaction_date = transaction.transaction_date
+        if (
+            transaction.transaction_type == "expense"
+            and transaction_date.year == year
+            and transaction_date.month == month
+        ):
+            spent_by_category[transaction.category_id] = (
+                spent_by_category.get(
+                    transaction.category_id,
+                    Decimal("0"),
+                )
+                + transaction.amount
+            )
+
+    rows = []
+    for budget in budgets:
+        amount = Decimal(str(budget["amount"]))
+        spent = spent_by_category.get(
+            budget["category_id"],
+            Decimal("0"),
+        )
+        rows.append({
+            "id": budget["id"],
+            "category_id": budget["category_id"],
+            "category_name": budget["category_name"],
+            "amount": amount,
+            "spent": spent,
+            "remaining": amount - spent,
+            "percentage": (
+                float(spent / amount * 100)
+                if amount > 0
+                else 0
+            ),
+        })
+
+    return rows
+
+
+def _monthly_cashflow_totals(
+    transactions,
+    categories,
+    year=None,
+    month=None,
+    month_count=6,
+):
     df = transaction_dataframe(transactions, categories)
     df["Ngày"] = pd.to_datetime(df["Ngày"], errors="coerce")
     df = df.dropna(subset=["Ngày"])
@@ -273,55 +345,246 @@ def build_monthly_cashflow_chart(transactions, categories):
     if df.empty:
         return None
 
-    df["Tháng"] = df["Ngày"].dt.to_period("M").astype(str)
-    monthly = (
-        df.groupby(["Tháng", "Loại"], as_index=False)["Số tiền"]
-        .sum()
+    latest_data_period = df["Ngày"].dt.to_period("M").max()
+    selected_period = (
+        pd.Period(year=year, month=month, freq="M")
+        if year is not None and month is not None
+        else latest_data_period
     )
-    month_order = sorted(monthly["Tháng"].unique().tolist())
+    end_period = min(selected_period, latest_data_period)
+    periods = pd.period_range(
+        end=end_period,
+        periods=month_count,
+        freq="M",
+    )
+    df["Tháng"] = df["Ngày"].dt.to_period("M")
+    df = df[df["Tháng"].isin(periods)]
+    if df.empty:
+        return None
 
-    return (
-        alt.Chart(monthly)
-        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
-        .encode(
-            x=alt.X(
-                "Tháng:N",
-                sort=month_order,
-                title="Tháng",
-            ),
-            xOffset=alt.XOffset(
-                "Loại:N",
-                sort=["Thu nhập", "Chi tiêu"],
-            ),
-            y=alt.Y(
-                "Số tiền:Q",
-                title="Số tiền (VNĐ)",
-                axis=alt.Axis(format=",.0f"),
-            ),
-            color=alt.Color(
-                "Loại:N",
-                title="Loại giao dịch",
-                scale=alt.Scale(
-                    domain=["Thu nhập", "Chi tiêu"],
-                    range=["#0f9d8a", "#e76f51"],
-                ),
-            ),
-            tooltip=[
-                alt.Tooltip("Tháng:N", title="Tháng"),
-                alt.Tooltip("Loại:N", title="Loại"),
-                alt.Tooltip(
-                    "Số tiền:Q",
-                    title="Số tiền",
-                    format=",.0f",
-                ),
-            ],
+    monthly = (
+        df.pivot_table(
+            index="Tháng",
+            columns="Loại",
+            values="Số tiền",
+            aggfunc="sum",
+            fill_value=0,
         )
-        .properties(
-            height=330,
-            title="Thu nhập và chi tiêu theo tháng",
-        )
-        .configure_view(stroke=None)
+        .reindex(index=periods, fill_value=0)
+        .reindex(columns=["Thu nhập", "Chi tiêu"], fill_value=0)
     )
+    labels = [period.strftime("%m/%Y") for period in periods]
+    return monthly, labels
+
+
+def _cashflow_figure_layout(figure, height, title):
+    figure.update_layout(
+        title={"text": title, "x": 0.02, "xanchor": "left"},
+        height=height,
+        margin={"l": 16, "r": 16, "t": 56, "b": 16},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.01,
+            "x": 0,
+        },
+        hovermode="x unified",
+    )
+    figure.update_xaxes(
+        showgrid=False,
+        linecolor="#eee7eb",
+        tickfont={"color": "#817780"},
+    )
+    figure.update_yaxes(
+        gridcolor="#f0ebee",
+        zerolinecolor="#e8e0e5",
+        tickformat=",.0f",
+        tickfont={"color": "#817780"},
+        title_text="VNĐ",
+    )
+    return figure
+
+
+def build_monthly_cashflow_chart(
+    transactions,
+    categories,
+    year=None,
+    month=None,
+):
+    """Build an interactive line chart for the latest six months."""
+    monthly_data = _monthly_cashflow_totals(
+        transactions,
+        categories,
+        year,
+        month,
+    )
+    if monthly_data is None:
+        return None
+
+    monthly, labels = monthly_data
+    figure = go.Figure()
+    series = [
+        ("Thu nhập", "#39a77b"),
+        ("Chi tiêu", "#df527f"),
+    ]
+    for label, color in series:
+        figure.add_trace(go.Scatter(
+            x=labels,
+            y=monthly[label].astype(float).tolist(),
+            name=label,
+            mode="lines+markers",
+            line={"color": color, "width": 3, "shape": "spline"},
+            marker={"size": 7, "line": {"color": "#ffffff", "width": 2}},
+            hovertemplate=(
+                "%{x}<br>%{y:,.0f} đ<extra>" + label + "</extra>"
+            ),
+        ))
+
+    return _cashflow_figure_layout(
+        figure,
+        height=330,
+        title="Xu hướng thu nhập và chi tiêu",
+    )
+
+
+def build_monthly_comparison_chart(
+    transactions,
+    categories,
+    year=None,
+    month=None,
+):
+    """Build an interactive grouped bar chart for monthly totals."""
+    monthly_data = _monthly_cashflow_totals(
+        transactions,
+        categories,
+        year,
+        month,
+    )
+    if monthly_data is None:
+        return None
+
+    monthly, labels = monthly_data
+    figure = go.Figure()
+    for label, color in (
+        ("Thu nhập", "#39a77b"),
+        ("Chi tiêu", "#df527f"),
+    ):
+        figure.add_trace(go.Bar(
+            x=labels,
+            y=monthly[label].astype(float).tolist(),
+            name=label,
+            marker={"color": color, "cornerradius": 7},
+            hovertemplate=(
+                "%{x}<br>%{y:,.0f} đ<extra>" + label + "</extra>"
+            ),
+        ))
+
+    figure.update_layout(barmode="group")
+    return _cashflow_figure_layout(
+        figure,
+        height=310,
+        title="So sánh thu nhập và chi tiêu theo tháng",
+    )
+
+
+def build_expense_category_chart(
+    transactions,
+    categories,
+    year,
+    month,
+):
+    """Build a monthly donut chart grouped by expense category."""
+    totals = {}
+
+    for transaction in transactions:
+        transaction_date = transaction.transaction_date
+        if (
+            transaction.transaction_type != "expense"
+            or transaction_date.year != year
+            or transaction_date.month != month
+        ):
+            continue
+
+        name = category_name(transaction.category_id, categories)
+        totals[name] = totals.get(name, Decimal("0")) + transaction.amount
+
+    if not totals:
+        return None
+
+    chart_data = pd.DataFrame([
+        {
+            "Danh mục": name,
+            "Số tiền": float(amount),
+        }
+        for name, amount in sorted(
+            totals.items(),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+    ])
+    palette = [
+        "#df527f",
+        "#f0bf5b",
+        "#9a7bd1",
+        "#55a8a0",
+        "#ed8e63",
+        "#79a9dc",
+        "#c875a2",
+        "#75b88b",
+    ]
+    figure = go.Figure(go.Pie(
+        labels=chart_data["Danh mục"],
+        values=chart_data["Số tiền"],
+        hole=0.66,
+        sort=False,
+        textinfo="percent",
+        textposition="inside",
+        textfont={"color": "#ffffff", "size": 12},
+        marker={
+            "colors": [
+                palette[index % len(palette)]
+                for index in range(len(chart_data))
+            ],
+            "line": {"color": "#ffffff", "width": 3},
+        },
+        hovertemplate=(
+            "%{label}<br>%{value:,.0f} đ"
+            "<br>%{percent}<extra></extra>"
+        ),
+    ))
+    figure.update_layout(
+        title={
+            "text": f"Cơ cấu chi tiêu · {month:02d}/{year}",
+            "x": 0.02,
+            "xanchor": "left",
+        },
+        height=360,
+        margin={"l": 8, "r": 8, "t": 58, "b": 8},
+        paper_bgcolor="rgba(0,0,0,0)",
+        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.02,
+            "x": 0.5,
+            "xanchor": "center",
+        },
+        uniformtext={"minsize": 10, "mode": "hide"},
+        annotations=[{
+            "text": (
+                f"<b>{chart_data['Số tiền'].sum():,.0f} đ</b>"
+                "<br><span style='font-size:11px'>Đã chi</span>"
+            ),
+            "x": 0.5,
+            "y": 0.5,
+            "showarrow": False,
+            "font": {"color": "#514852", "size": 15},
+        }],
+    )
+    return figure
 
 
 def parse_amount(value):
@@ -341,6 +604,17 @@ def parse_amount(value):
 
 
 def show_page_title(title, description):
-    st.title(title)
-    st.caption(description)
-    st.divider()
+    safe_title = html.escape(str(title))
+    safe_description = html.escape(str(description))
+    st.markdown(
+        f"""
+        <header class="page-heading">
+            <div class="page-heading-copy">
+                <span class="page-eyebrow">QUẢN LÝ TÀI CHÍNH</span>
+                <h1>{safe_title}</h1>
+                <p>{safe_description}</p>
+            </div>
+        </header>
+        """,
+        unsafe_allow_html=True,
+    )

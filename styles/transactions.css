@@ -1,9 +1,9 @@
 .stTabs [data-baseweb="tab-list"] {
-    gap: 6px;
+    gap: 8px;
 }
 
 .stTabs [data-baseweb="tab"] {
-    padding: 10px 14px;
+    padding: 11px 16px;
 }
 
 [data-testid="stDataFrame"] {
@@ -12,12 +12,31 @@
 
 [data-testid="stFileUploader"] {
     border: 1px dashed var(--border);
-    border-radius: 12px;
+    border-radius: 16px;
     padding: 8px;
     background: var(--surface);
 }
 
 [data-testid="stExpander"] {
     border-color: var(--border);
-    border-radius: 10px;
+    border-radius: 14px;
+}
+
+.transaction-pagination {
+    padding: 9px 0;
+    color: var(--muted);
+    font-size: .8rem;
+    text-align: center;
+}
+
+.transaction-pagination strong {
+    color: var(--heading);
+}
+
+[data-testid="stForm"] {
+    padding: 6px 0;
+}
+
+[data-testid="stFileUploader"] section {
+    border-radius: 12px;
 }
