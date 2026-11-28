@@ -1,0 +1,448 @@
+:root {
+    --ink: #171b31;
+    --muted: #7d8499;
+    --primary: #5b8cff;
+    --primary-dark: #436fe0;
+    --primary-soft: #edf2ff;
+    --primary-border: #8ca9ff;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body,
+.auth-page {
+    width: 100%;
+    height: 620px;
+    margin: 0;
+    font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+}
+
+.auth-page {
+    display: grid;
+    place-items: center;
+    background: transparent;
+}
+
+.auth-container {
+    position: relative;
+    width: 900px;
+    max-width: 100%;
+    min-height: 580px;
+    overflow: hidden;
+    border-radius: 24px;
+    background: #fff;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .25);
+}
+
+.form-container {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 50%;
+    background: #fff;
+    transition: all .7s ease-in-out;
+}
+
+.form-container form {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    justify-content: center;
+    padding: 42px 48px;
+}
+
+.sign-up-container form {
+    justify-content: flex-start;
+    overflow: hidden;
+    padding: 24px 46px 18px;
+}
+
+.sign-up-container .auth-brand {
+    flex: 0 0 auto;
+    margin-bottom: 8px;
+}
+
+.sign-up-container h2 {
+    flex: 0 0 auto;
+    margin-bottom: 4px;
+    font-size: 25px;
+}
+
+.sign-up-container form > p {
+    flex: 0 0 auto;
+    width: 100%;
+    margin-bottom: 8px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.sign-up-container label {
+    flex: 0 0 auto;
+    gap: 4px;
+    margin-top: 5px;
+}
+
+.sign-up-container input {
+    min-height: 40px;
+}
+
+.sign-up-container .form-error {
+    flex: 0 0 auto;
+    min-height: 15px;
+    margin-top: 3px;
+}
+
+.sign-up-container .primary {
+    min-height: 43px;
+}
+
+.sign-in-container {
+    left: 0;
+    z-index: 2;
+}
+
+.sign-up-container {
+    left: 0;
+    opacity: 0;
+    z-index: 1;
+}
+
+.auth-container.right-panel-active .sign-in-container {
+    transform: translateX(100%);
+}
+
+.auth-container.right-panel-active .sign-up-container {
+    transform: translateX(100%);
+    opacity: 1;
+    z-index: 5;
+    animation: showForm .7s;
+}
+
+@keyframes showForm {
+    0%, 45% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+.auth-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.auth-brand > span:last-child {
+    display: grid;
+}
+
+.brand-mark {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #5b8cff, #7c63dc);
+    color: #fff;
+    font-weight: 800;
+    box-shadow: 0 8px 20px rgba(91, 140, 255, .24);
+}
+
+.auth-brand strong {
+    color: var(--ink);
+}
+
+.auth-brand small {
+    color: #8990a8;
+}
+
+.form-container h2 {
+    margin: 0 0 7px;
+    color: var(--ink);
+    font-size: 27px;
+}
+
+.form-container form > p {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 13.5px;
+}
+
+.form-container label {
+    display: grid;
+    gap: 7px;
+    margin-top: 9px;
+    color: #353b52;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.form-container input {
+    width: 100%;
+    min-height: 46px;
+    border: 1px solid #e8eaf2;
+    border-radius: 10px;
+    background: #f8f9fc;
+    padding: 0 14px;
+    color: var(--ink);
+    outline: none;
+    transition: .18s ease;
+}
+
+.form-container input:focus {
+    border-color: var(--primary);
+    background: #fff;
+    box-shadow: 0 0 0 4px rgba(91, 140, 255, .14);
+}
+
+.password-wrap {
+    display: flex;
+    align-items: center;
+}
+
+.password-wrap input {
+    padding-right: 58px;
+}
+
+.password-toggle {
+    margin-left: -58px;
+    min-width: 50px;
+    border: 0;
+    background: transparent;
+    color: var(--primary-dark);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.remember {
+    display: flex !important;
+    grid-template-columns: none;
+    align-items: center;
+    gap: 8px !important;
+    color: #686f82;
+    font-weight: 500;
+}
+
+.remember input {
+    width: 16px;
+    min-height: 16px;
+    accent-color: var(--primary);
+}
+
+.forgot-password {
+    align-self: flex-end;
+    border: 0;
+    background: transparent;
+    color: var(--primary-dark);
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 700;
+    margin: -4px 0 0;
+    padding: 4px 0;
+}
+
+.forgot-password:hover {
+    text-decoration: underline;
+}
+
+.form-error {
+    min-height: 18px;
+    margin-top: 5px;
+    color: #b42318;
+    font-size: 12.5px;
+}
+
+.primary {
+    min-height: 48px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #5b8cff, #7c63dc);
+    color: #fff;
+    font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(91, 140, 255, .24);
+    transition: .16s ease;
+}
+
+.primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 28px rgba(91, 140, 255, .32);
+}
+
+.primary:active {
+    transform: translateY(0) scale(.985);
+}
+
+.overlay-container {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 50%;
+    height: 100%;
+    overflow: hidden;
+    z-index: 10;
+    transition: transform .7s ease-in-out;
+}
+
+.auth-container.right-panel-active .overlay-container {
+    transform: translateX(-100%);
+}
+
+.overlay {
+    position: relative;
+    left: -100%;
+    width: 200%;
+    height: 100%;
+    color: #fff;
+    background: linear-gradient(135deg, #4f78e8, #6757c8, #7c63dc);
+    box-shadow: inset 0 0 70px rgba(255, 255, 255, .10);
+    transform: translateX(0);
+    transition: transform .7s ease-in-out;
+}
+
+.auth-container.right-panel-active .overlay {
+    transform: translateX(50%);
+}
+
+.overlay-panel {
+    position: absolute;
+    top: 0;
+    width: 50%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 40px;
+    transition: transform .7s ease-in-out;
+}
+
+.overlay-panel h2 {
+    margin: 0 0 12px;
+    font-size: 32px;
+}
+
+.overlay-panel p {
+    max-width: 330px;
+    margin: 0 0 24px;
+    color: #dfe4ff;
+    line-height: 1.6;
+}
+
+.overlay-left {
+    transform: translateX(-20%);
+}
+
+.auth-container.right-panel-active .overlay-left {
+    transform: translateX(0);
+}
+
+.overlay-right {
+    right: 0;
+    transform: translateX(0);
+}
+
+.auth-container.right-panel-active .overlay-right {
+    transform: translateX(20%);
+}
+
+.ghost {
+    min-width: 150px;
+    background: transparent;
+    border: 2px solid #fff;
+    border-radius: 30px;
+    padding: 12px 35px;
+    color: #fff;
+    cursor: pointer;
+    font-weight: 800;
+    transition: .3s ease;
+}
+
+.ghost:hover {
+    background: #fff;
+    color: #4f78e8;
+    transform: scale(1.05);
+}
+
+@media (max-width: 640px) {
+    html,
+    body,
+    .auth-page {
+        height: 760px;
+    }
+
+    .auth-container {
+        min-height: 720px;
+    }
+
+    .form-container {
+        width: 100%;
+        height: 78%;
+    }
+
+    .sign-in-container,
+    .sign-up-container {
+        left: 0;
+        top: 0;
+    }
+
+    .overlay-container {
+        top: 78%;
+        left: 0;
+        width: 100%;
+        height: 22%;
+    }
+
+    .overlay {
+        left: 0;
+        width: 100%;
+    }
+
+    .overlay-panel {
+        width: 50%;
+        padding: 18px;
+    }
+
+    .overlay-panel h2 {
+        font-size: 20px;
+    }
+
+    .overlay-panel p {
+        display: none;
+    }
+
+    .auth-container.right-panel-active .sign-in-container,
+    .auth-container.right-panel-active .sign-up-container {
+        transform: none;
+    }
+
+    .auth-container.right-panel-active .overlay-container {
+        transform: none;
+    }
+
+    .auth-container.right-panel-active .overlay {
+        transform: none;
+    }
+
+    .form-container form {
+        padding: 26px 28px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .form-container,
+    .overlay-container,
+    .overlay,
+    .overlay-panel,
+    .ghost,
+    .primary {
+        transition: none !important;
+        animation: none !important;
+    }
+}

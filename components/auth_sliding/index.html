@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <main class="auth-page">
+        <div class="auth-container" id="authContainer">
+            <div class="form-container sign-up-container">
+                <form id="registerForm" novalidate>
+                    <div class="auth-brand">
+                        <span class="brand-mark">₫</span>
+                        <span><strong>Personal Finance</strong><small>Sổ thu chi của bạn</small></span>
+                    </div>
+                    <h2>Tạo tài khoản mới</h2>
+                    <p>Bắt đầu kiểm soát tài chính cá nhân ngay hôm nay</p>
+                    <label>Tên đăng nhập
+                        <input name="username" minlength="3" maxlength="50" placeholder="Nhập tên đăng nhập" autocomplete="username" required>
+                    </label>
+                    <label>Email
+                        <input name="email" type="email" placeholder="Nhập email" autocomplete="email" required>
+                    </label>
+                    <label>Mật khẩu
+                        <div class="password-wrap">
+                            <input name="password" type="password" minlength="8" maxlength="128" placeholder="Nhập mật khẩu" autocomplete="new-password" required>
+                            <button type="button" class="password-toggle" aria-label="Hiện mật khẩu">Hiện</button>
+                        </div>
+                    </label>
+                    <label>Xác nhận mật khẩu
+                        <div class="password-wrap">
+                            <input name="confirm_password" type="password" minlength="8" maxlength="128" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required>
+                            <button type="button" class="password-toggle" aria-label="Hiện mật khẩu xác nhận">Hiện</button>
+                        </div>
+                    </label>
+                    <div class="form-error" id="registerError"></div>
+                    <button class="primary" type="submit">Đăng ký</button>
+                </form>
+            </div>
+
+            <div class="form-container sign-in-container">
+                <form id="loginForm" novalidate>
+                    <div class="auth-brand">
+                        <span class="brand-mark">₫</span>
+                        <span><strong>Personal Finance</strong><small>Sổ thu chi của bạn</small></span>
+                    </div>
+                    <h2>Chào mừng trở lại!</h2>
+                    <p>Đăng nhập để tiếp tục quản lý tài chính của bạn.</p>
+                    <label>Email
+                        <input name="identifier" placeholder="Nhập email" autocomplete="username" required>
+                    </label>
+                    <label>Mật khẩu
+                        <div class="password-wrap">
+                            <input name="password" type="password" minlength="1" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+                            <button type="button" class="password-toggle" aria-label="Hiện mật khẩu">Hiện</button>
+                        </div>
+                    </label>
+                    <label class="remember"><input name="remember" type="checkbox" checked> Ghi nhớ đăng nhập</label>
+                    <button class="forgot-password" id="forgotPassword" type="button">Quên mật khẩu?</button>
+                    <div class="form-error" id="loginError"></div>
+                    <button class="primary" type="submit">Đăng nhập</button>
+                </form>
+            </div>
+
+            <div class="overlay-container">
+                <div class="overlay">
+                    <div class="overlay-panel overlay-left">
+                        <h2>Chào mừng trở lại!</h2>
+                        <p>Đăng nhập để tiếp tục quản lý tài chính của bạn.</p>
+                        <button class="ghost" id="signIn" type="button">Đăng nhập</button>
+                    </div>
+                    <div class="overlay-panel overlay-right">
+                        <h2>Xin chào!</h2>
+                        <p>Tạo tài khoản để bắt đầu quản lý chi tiêu.</p>
+                        <button class="ghost" id="signUp" type="button">Đăng ký</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="./main.js"></script>
+</body>
+</html>

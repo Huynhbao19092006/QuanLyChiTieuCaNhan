@@ -8,19 +8,17 @@ from decimal import Decimal
 import streamlit as st
 
 from api_client import get_budgets_api
-from ui.components import show_empty_state
+import pandas as pd
+import streamlit_shadcn_ui as ui
+
 from ui.helpers import (
-    build_expense_category_chart,
-    build_monthly_cashflow_chart,
-    build_monthly_comparison_chart,
     budget_usage_rows,
     category_name,
-    category_visual,
-    format_money,
     get_api_error,
     get_user_value,
     load_data,
 )
+from ui.shadcn import empty, millions, money, palette, records_table, tone
 
 
 MONTH_NAMES = [
@@ -72,27 +70,9 @@ def _comparison_message(current, previous, has_previous):
     direction = "↑" if difference > 0 else "↓"
     sign = "+" if difference > 0 else "−"
     return (
-        f"{direction} {sign}{format_money(abs(difference))} "
+        f"{direction} {sign}{money(abs(difference))} "
         "so với tháng trước",
         "positive" if difference > 0 else "negative",
-    )
-
-
-def _metric_card(title, value, icon, variant, comparison, tone):
-    st.markdown(
-        f"""
-        <div class="metric-card metric-card--{variant}">
-            <div class="metric-card-heading">
-                <span class="metric-icon">{html.escape(icon)}</span>
-                <span class="metric-label">{html.escape(title)}</span>
-            </div>
-            <div class="metric-value">{html.escape(str(value))}</div>
-            <div class="metric-change metric-change--{tone}">
-                {html.escape(comparison)}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
     )
 
 
@@ -103,67 +83,36 @@ def _previous_month(year, month):
 
 
 def _navigate_to_transactions():
-    st.session_state["desktop_navigation"] = "Giao dịch"
+    st.session_state["active_page"] = "Giao dịch"
+    st.session_state["sidebar_menu"] = "Giao dịch"
 
 
 def _show_recent_transactions(transactions, categories):
-    st.subheader("Giao dịch gần đây")
     if not transactions:
-        show_empty_state(
-            "Chưa có giao dịch gần đây",
-            "Thêm giao dịch đầu tiên để theo dõi dòng tiền.",
-            icon="SwapOutlined",
-        )
+        empty("Chưa có giao dịch", "Thêm giao dịch đầu tiên để theo dõi dòng tiền.", key="dash_recent_empty")
         return
 
     recent = sorted(
         transactions,
-        key=lambda item: (
-            item.transaction_date,
-            getattr(item, "id", 0),
-        ),
+        key=lambda item: (item.transaction_date, getattr(item, "id", 0)),
         reverse=True,
     )[:6]
-
-    for transaction in recent:
-        category = category_name(transaction.category_id, categories)
-        icon, color = category_visual(
-            category,
-            transaction.transaction_type,
-        )
-        description = (
-            transaction.description.strip()
-            if transaction.description
-            else "Không có ghi chú"
-        )
-        is_income = transaction.transaction_type == "income"
-        amount_sign = "+" if is_income else "−"
-        amount_class = "income" if is_income else "expense"
-        transaction_type = "Thu nhập" if is_income else "Chi tiêu"
-
-        st.markdown(
-            f"""
-            <div class="recent-transaction">
-                <span class="recent-transaction-icon"
-                    style="--category-color:{color}">
-                    {html.escape(icon)}
-                </span>
-                <span class="recent-transaction-info">
-                    <strong>{html.escape(category)}</strong>
-                    <small>{html.escape(description)}</small>
-                </span>
-                <span class="recent-transaction-date">
-                    {transaction.transaction_date.strftime("%d/%m/%Y")}
-                </span>
-                <span class="recent-transaction-amount
-                    recent-transaction-amount--{amount_class}">
-                    <small>{transaction_type}</small>
-                    <strong>{amount_sign}{format_money(transaction.amount)}</strong>
-                </span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    rows = []
+    for t in recent:
+        category = category_name(t.category_id, categories)
+        sign = "+" if t.transaction_type == "income" else "−"
+        rows.append({
+            "date": t.transaction_date.strftime("%d/%m"),
+            "desc": (t.description or "").strip() or "—",
+            "cat": category,
+            "amount": f"{sign}{money(t.amount)}",
+        })
+    records_table(
+        rows,
+        [("date", "Ngày", "left"), ("desc", "Mô tả", "left"),
+         ("cat", "Danh mục", "left"), ("amount", "Số tiền", "right")],
+        key="dash_recent_table",
+    )
 
 
 def show_dashboard():
@@ -179,11 +128,9 @@ def show_dashboard():
         f"""
         <div class="dashboard-banner">
             <div class="dashboard-banner-copy">
-                <span class="dashboard-eyebrow">TỔNG QUAN TÀI CHÍNH</span>
-                <h2>Xin chào, {username} 👋</h2>
-                <p>{today_label} · Mọi khoản thu chi, rõ ràng trong tầm tay.</p>
+                <h2>Xin chào, {username}</h2>
+                <p>{today_label}. Đây là tình hình thu chi tháng bạn chọn.</p>
             </div>
-            <span class="dashboard-banner-mark">₫</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -328,7 +275,7 @@ def show_dashboard():
         budget_comparison = "Không thể so sánh kỳ này"
         budget_tone = "neutral"
     elif budget_loaded and budget_rows:
-        budget_value = format_money(budget_remaining)
+        budget_value = money(budget_remaining)
         budget_comparison, budget_tone = _comparison_message(
             budget_remaining,
             Decimal("0"),
@@ -386,167 +333,141 @@ def show_dashboard():
     elif expense_tone == "negative":
         expense_tone = "positive"
 
-    metric_cols = st.columns(4)
-    with metric_cols[0]:
-        _metric_card(
-            "Tổng số dư",
-            format_money(current_balance),
-            "₫",
-            "balance" if current_balance >= 0 else "balance-negative",
-            balance_comparison,
-            balance_tone,
-        )
+    delta_balance, _ = _comparison_message(current_balance, previous_balance, has_previous_period)
+    delta_income, _ = _comparison_message(period_income, previous_income, has_previous_period)
+    delta_expense, _ = _comparison_message(period_expense, previous_expense, has_previous_period)
+
+    metric_cols = st.columns(5)
+    with metric_cols[0], st.container(key="hl-balance"):
+        ui.metric_card("Tổng số dư", money(current_balance), description=delta_balance, key="dash_m_balance")
     with metric_cols[1]:
-        _metric_card(
-            "Tổng thu nhập",
-            format_money(period_income),
-            "↗",
-            "income",
-            income_comparison,
-            income_tone,
-        )
+        ui.metric_card("Thu nhập tháng", money(period_income), description=delta_income, key="dash_m_income")
     with metric_cols[2]:
-        _metric_card(
-            "Tổng chi tiêu",
-            format_money(period_expense),
-            "↘",
-            "expense",
-            expense_comparison,
-            expense_tone,
-        )
+        ui.metric_card("Chi tiêu tháng", money(period_expense), description=delta_expense, key="dash_m_expense")
     with metric_cols[3]:
-        _metric_card(
-            "Còn lại ngân sách",
-            budget_value,
-            "◷",
-            (
-                "budget-negative"
-                if budget_remaining < 0 and budget_rows
-                else "budget"
-            ),
-            budget_comparison,
-            budget_tone,
+        ui.metric_card(
+            "Số giao dịch",
+            f"{len(period_transactions):,}".replace(",", "."),
+            description=f"{month}/{year}",
+            key="dash_m_transactions",
         )
+    with metric_cols[4]:
+        budget_desc = (
+            f"Đã dùng {float(total_budget_spent / total_budget * 100):.0f}% hạn mức"
+            if budget_rows and total_budget
+            else budget_comparison
+        )
+        ui.metric_card("Ngân sách còn lại", budget_value, description=budget_desc, key="dash_m_budget")
 
     if budget_error:
         st.error(f"Không thể tải ngân sách: {budget_error}")
 
-    chart_cols = st.columns([1, 1.5])
+    # ---------- Biểu đồ ----------
+    expense_totals = {}
+    for item in period_transactions:
+        if item.transaction_type == "expense":
+            name = category_name(item.category_id, categories)
+            expense_totals[name] = expense_totals.get(name, Decimal("0")) + item.amount
+
+    monthly = _six_month_frame(transactions, year, month)
+
+    chart_cols = st.columns([1.55, 1], gap="medium")
     with chart_cols[0]:
-        with st.container(border=True):
-            st.subheader("Cơ cấu chi tiêu")
-            expense_chart = build_expense_category_chart(
-                period_transactions,
-                categories,
-                year,
-                month,
-            )
-            if expense_chart is None:
-                show_empty_state(
-                    "Chưa có khoản chi",
-                    "Kỳ đã chọn chưa có giao dịch chi tiêu.",
-                    icon="PieChartOutlined",
+        with palette("cashflow", "dash"):
+            if monthly["Thu nhập"].sum() or monthly["Chi tiêu"].sum():
+                ui.bar_chart(
+                    monthly,
+                    x="Tháng",
+                    y={"Thu nhập": "Thu nhập", "Chi tiêu": "Chi tiêu"},
+                    title="Thu chi 6 tháng gần nhất",
+                    description="Đơn vị: triệu đồng",
+                    key="dash_bar",
                 )
             else:
-                st.plotly_chart(
-                    expense_chart,
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                )
-
+                empty("Chưa có dữ liệu", "Thêm giao dịch để xem biến động thu chi.", key="dash_bar_empty")
     with chart_cols[1]:
-        with st.container(border=True):
-            st.subheader("Xu hướng thu chi")
-            trend_chart = build_monthly_cashflow_chart(
-                transactions,
-                categories,
-                year,
-                month,
-            )
-            if trend_chart is None:
-                show_empty_state(
-                    "Chưa có dữ liệu xu hướng",
-                    "Thêm giao dịch để xem biến động thu chi.",
-                    icon="LineChartOutlined",
+        with palette("category", "dash"):
+            if expense_totals:
+                pie_df = pd.DataFrame(
+                    sorted(
+                        ({"Danh mục": k, "Triệu đồng": millions(v)} for k, v in expense_totals.items()),
+                        key=lambda r: -r["Triệu đồng"],
+                    )[:5]
+                )
+                ui.pie_chart(
+                    pie_df,
+                    names="Danh mục",
+                    values="Triệu đồng",
+                    donut=True,
+                    title="Cơ cấu chi tiêu",
+                    description=f"Tổng chi {money(period_expense)} trong {MONTH_NAMES[month - 1].lower()}/{year}",
+                    key="dash_pie",
                 )
             else:
-                st.plotly_chart(
-                    trend_chart,
-                    use_container_width=True,
-                    config={"displayModeBar": False},
+                empty("Chưa có khoản chi", "Kỳ đã chọn chưa có giao dịch chi tiêu.", key="dash_pie_empty")
+        if expense_totals:
+            with st.container(border=True, key="card-dash-top"):
+                st.markdown('<div class="section-head"><h3>Chi nhiều nhất tháng này</h3></div>',
+                            unsafe_allow_html=True)
+                top = sorted(expense_totals.items(), key=lambda kv: -kv[1])[:3]
+                records_table(
+                    [
+                        {
+                            "cat": name,
+                            "amount": money(value),
+                            "share": f"{float(value / period_expense * 100):.0f}%",
+                        }
+                        for name, value in top
+                    ],
+                    [("cat", "Danh mục", "left"), ("amount", "Số tiền", "right"), ("share", "Tỷ trọng", "right")],
+                    key="dash_top_table",
                 )
 
-    with st.container(border=True):
-        st.subheader("So sánh theo tháng")
-        monthly_chart = build_monthly_comparison_chart(
-            transactions,
-            categories,
-            year,
-            month,
-        )
-        if monthly_chart is None:
-            show_empty_state(
-                "Chưa có dữ liệu so sánh",
-                "Chưa có giao dịch trong khoảng thời gian này.",
-                icon="BarChartOutlined",
-            )
-        else:
-            st.plotly_chart(
-                monthly_chart,
-                use_container_width=True,
-                config={"displayModeBar": False},
-            )
+    # ---------- Ngân sách + Giao dịch gần đây ----------
+    bottom_cols = st.columns([1, 1.35], gap="medium")
+    with bottom_cols[0]:
+        with st.container(border=True, key="card-dash-budget"):
+            st.markdown('<div class="section-head"><h3>Ngân sách theo danh mục</h3>'
+                        f'<p>{MONTH_NAMES[month - 1]}/{year}</p></div>', unsafe_allow_html=True)
+            if budget_error:
+                st.info("Không có dữ liệu ngân sách để hiển thị.")
+            elif budget_rows:
+                for row in sorted(budget_rows, key=lambda r: -r["percentage"]):
+                    pct = row["percentage"]
+                    level = "danger" if pct >= 100 else "warning" if pct >= 80 else "primary"
+                    with tone(level, f"dash_{row['id']}"):
+                        ui.progress(
+                            min(pct, 100),
+                            label=f"{row['category_name']}: {money(row['spent'])} / {money(row['amount'])}",
+                            show_value=True,
+                            key=f"dash_prog_{row['id']}",
+                        )
+            elif budget_loaded:
+                empty("Chưa thiết lập ngân sách", "Tạo hạn mức theo danh mục trong mục Ngân sách.", key="dash_budget_empty")
+    with bottom_cols[1]:
+        with st.container(border=True, key="card-dash-recent"):
+            head_cols = st.columns([3, 1.4])
+            with head_cols[0]:
+                st.markdown('<div class="section-head"><h3>Giao dịch gần đây</h3>'
+                            '<p>6 giao dịch mới nhất</p></div>', unsafe_allow_html=True)
+            with head_cols[1]:
+                ui.button("Xem tất cả →", variant="outline", key="dash_view_all",
+                          on_click=_navigate_to_transactions, width="stretch")
+            _show_recent_transactions(transactions, categories)
 
-    st.subheader("Ngân sách theo danh mục")
-    if budget_error:
-        st.info("Không có dữ liệu ngân sách để hiển thị.")
-    elif budget_rows:
-        for row in budget_rows:
-            icon, color = category_visual(
-                row["category_name"],
-                "expense",
-            )
-            with st.container(border=True):
-                header_cols = st.columns([3, 2])
-                with header_cols[0]:
-                    st.markdown(
-                        f'<span class="budget-category-icon" '
-                        f'style="--category-color:{color}">'
-                        f'{html.escape(icon)}</span> '
-                        f'**{html.escape(row["category_name"])}**',
-                        unsafe_allow_html=True,
-                    )
-                with header_cols[1]:
-                    st.markdown(
-                        f'<div class="budget-amounts">'
-                        f'<strong>{format_money(row["spent"])}</strong>'
-                        f' <span>/ {format_money(row["amount"])}</span>'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-                st.progress(min(max(row["percentage"] / 100, 0), 1))
-                if row["percentage"] >= 100:
-                    st.error(
-                        f"Đã vượt ngân sách "
-                        f"{format_money(-row['remaining'])}."
-                    )
-                elif row["percentage"] >= 80:
-                    st.warning(
-                        f"Sắp chạm hạn mức · còn "
-                        f"{format_money(row['remaining'])}."
-                    )
-                else:
-                    st.caption(
-                        f"Đã dùng {row['percentage']:.1f}% · còn "
-                        f"{format_money(row['remaining'])}"
-                    )
-    elif budget_loaded:
-        show_empty_state(
-            "Chưa thiết lập ngân sách",
-            "Bạn có thể tạo hạn mức theo danh mục trong mục Ngân sách.",
-            icon="WalletOutlined",
-        )
-    else:
-        st.info("Đăng nhập để theo dõi ngân sách theo danh mục.")
 
-    _show_recent_transactions(transactions, categories)
+def _six_month_frame(transactions, year, month):
+    periods = []
+    y, m = year, month
+    for _ in range(6):
+        periods.append((y, m))
+        y, m = _previous_month(y, m)
+    periods.reverse()
+    rows = []
+    for y, m in periods:
+        inc = sum((t.amount for t in transactions if t.transaction_type == "income"
+                   and t.transaction_date.year == y and t.transaction_date.month == m), Decimal("0"))
+        exp = sum((t.amount for t in transactions if t.transaction_type == "expense"
+                   and t.transaction_date.year == y and t.transaction_date.month == m), Decimal("0"))
+        rows.append({"Tháng": f"T{m}/{str(y)[2:]}", "Thu nhập": millions(inc), "Chi tiêu": millions(exp)})
+    return pd.DataFrame(rows)

@@ -16,12 +16,13 @@ Dự án được xây dựng bằng Python, sử dụng Streamlit để phát t
 - **PostgreSQL (Neon):** Lưu trữ dữ liệu trực tuyến.
 - **SQLite:** Cơ sở dữ liệu sử dụng khi phát triển local.
 - **Pandas / Altair:** Xử lý dữ liệu và trực quan hóa thống kê.
+- **Pillow:** Kiểm tra, thu nhỏ và chuẩn hóa ảnh đại diện.
 - **GitHub:** Quản lý mã nguồn.
 
 ## 3. Chức năng chính
 
 - Đăng ký và đăng nhập tài khoản.
-- Quản lý thông tin tài khoản.
+- Quản lý thông tin tài khoản và ảnh đại diện.
 - Quản lý danh mục thu nhập và chi tiêu.
 - Thêm, sửa, xóa giao dịch.
 - Theo dõi lịch sử giao dịch.
@@ -91,7 +92,6 @@ QuanLyChiTieuCaNhan/
 ├── styles/
 │   ├── style.css
 │   ├── auth.css
-│   ├── dashboard.css
 │   ├── transactions.css
 │   ├── income.css
 │   ├── categories.css
@@ -164,6 +164,10 @@ Lưu ý:
 ```bash
 python -m uvicorn api:app --reload
 ```
+
+Khi API khởi động, ứng dụng tự thêm cột ảnh đại diện còn thiếu vào bảng
+`user`; đây là migration bổ sung, không xóa dữ liệu hiện có. Ảnh tải lên
+được giới hạn 2 MB, kiểm tra nội dung và chuẩn hóa thành WebP tối đa 512 px.
 
 API:
 

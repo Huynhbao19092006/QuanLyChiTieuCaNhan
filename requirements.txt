@@ -1,6 +1,7 @@
 
 streamlit
 streamlit-antd-components==0.3.2
+streamlit-shadcn-ui>=1.5,<2
 fastapi
 uvicorn[standard]
 python-multipart
@@ -21,7 +22,9 @@ passlib[argon2]
 argon2-cffi
 
 openpyxl
+reportlab
 python-docx
+Pillow>=10.3,<14
 jinja2
 
 requests

@@ -9,7 +9,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 STYLES_DIR = BASE_DIR / "styles"
 
 PAGE_STYLES = {
-    "Tổng quan": "dashboard.css",
     "Giao dịch": "transactions.css",
     "Thu nhập": "income.css",
     "Danh mục": "categories.css",
@@ -51,10 +50,12 @@ def load_css(extra_styles=None):
 def apply_page_styles():
     """Nạp CSS phù hợp với trạng thái đăng nhập và trang hiện tại."""
     if st.session_state.logged_in:
-        current_page = st.session_state.get(
-            "desktop_navigation",
-            st.session_state.get("main_navigation", "Tổng quan"),
-        )
+        current_page = st.session_state.get("sidebar_menu")
+        if current_page not in PAGE_STYLES:
+            current_page = st.session_state.get("active_page", "Tổng quan")
+        if current_page not in PAGE_STYLES:
+            current_page = "Tổng quan"
+        st.session_state["active_page"] = current_page
         page_style = PAGE_STYLES.get(current_page)
         load_css([page_style] if page_style else [])
     else:

@@ -125,8 +125,35 @@ def load_data():
     if not st.session_state.get("access_token"):
         return [], []
 
-    raw_transactions = get_transactions_api()
-    raw_categories = get_categories_api()
+    skeleton_placeholder = None
+    user_id = get_user_id()
+    if (
+        user_id is not None
+        and st.session_state.get("_data_skeleton_user_id") != user_id
+    ):
+        st.session_state["_data_skeleton_user_id"] = user_id
+        skeleton_placeholder = st.empty()
+        skeleton_placeholder.markdown(
+            """
+            <div class="data-loading-skeleton" aria-hidden="true">
+                <div class="skeleton-grid">
+                    <div class="skeleton-shimmer skeleton-card"></div>
+                    <div class="skeleton-shimmer skeleton-card"></div>
+                    <div class="skeleton-shimmer skeleton-card"></div>
+                    <div class="skeleton-shimmer skeleton-card"></div>
+                </div>
+                <div class="skeleton-shimmer skeleton-panel"></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    try:
+        raw_transactions = get_transactions_api()
+        raw_categories = get_categories_api()
+    finally:
+        if skeleton_placeholder is not None:
+            skeleton_placeholder.empty()
 
     transaction_error = None
     category_error = None
@@ -198,15 +225,19 @@ def category_name(category_id, categories):
 def category_visual(name, category_type):
     """Return a display icon and accent color without changing stored data."""
     normalized_name = str(name).strip().casefold()
+    # (từ khóa, tên icon Lucide trong ui/icons.py, màu nhấn)
     visual_rules = [
-        (("ăn", "food", "cafe", "cà phê", "nhà hàng"), "🍜", "#ef9b55"),
-        (("xe", "xăng", "di chuyển", "transport"), "🚗", "#7589df"),
-        (("mua sắm", "shopping", "quần áo"), "🛍️", "#d879a6"),
-        (("nhà", "hóa đơn", "điện", "nước"), "🏠", "#54a69a"),
-        (("sức khỏe", "y tế", "health"), "✚", "#e47478"),
-        (("giải trí", "du lịch", "entertainment"), "✦", "#9779cf"),
-        (("lương", "salary", "thu nhập"), "↗", "#48a77e"),
-        (("thưởng", "bonus"), "★", "#d7a536"),
+        (("ăn", "food", "cafe", "cà phê", "nhà hàng", "chợ"), "utensils", "#0e5c4f"),
+        (("xe", "xăng", "di chuyển", "transport", "grab"), "motorbike", "#0e5c4f"),
+        (("mua sắm", "shopping", "quần áo"), "shopping-bag", "#0e5c4f"),
+        (("nhà", "hóa đơn", "điện", "nước", "phòng"), "house", "#0e5c4f"),
+        (("sức khỏe", "y tế", "health", "thuốc"), "heart-pulse", "#0e5c4f"),
+        (("giải trí", "du lịch", "entertainment", "phim"), "gamepad-2", "#0e5c4f"),
+        (("học bổng", "scholarship"), "graduation-cap", "#0e5c4f"),
+        (("học", "sách", "khóa học", "education"), "book-open", "#0e5c4f"),
+        (("lương", "salary"), "briefcase-business", "#0e5c4f"),
+        (("làm thêm", "freelance", "part-time"), "laptop", "#0e5c4f"),
+        (("thưởng", "bonus", "được cho", "quà"), "gift", "#0e5c4f"),
     ]
 
     for keywords, icon, color in visual_rules:
@@ -214,8 +245,8 @@ def category_visual(name, category_type):
             return icon, color
 
     if category_type == "income":
-        return "↗", "#48a77e"
-    return "◈", "#df527f"
+        return "wallet", "#0e5c4f"
+    return "receipt", "#0e5c4f"
 
 
 def category_label(category):
@@ -384,7 +415,13 @@ def _cashflow_figure_layout(figure, height, title):
         margin={"l": 16, "r": 16, "t": 56, "b": 16},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
+        font={"family": "Inter, Segoe UI, sans-serif", "color": "#374151"},
+        transition={"duration": 620, "easing": "cubic-in-out"},
+        hoverlabel={
+            "bgcolor": "rgba(248, 250, 255, .98)",
+            "bordercolor": "rgba(139, 92, 246, .5)",
+            "font": {"color": "#374151"},
+        },
         legend={
             "orientation": "h",
             "yanchor": "bottom",
@@ -395,14 +432,14 @@ def _cashflow_figure_layout(figure, height, title):
     )
     figure.update_xaxes(
         showgrid=False,
-        linecolor="#eee7eb",
-        tickfont={"color": "#817780"},
+        linecolor="#e5e7eb",
+        tickfont={"color": "#6b7280"},
     )
     figure.update_yaxes(
-        gridcolor="#f0ebee",
-        zerolinecolor="#e8e0e5",
+        gridcolor="#e5e7eb",
+        zerolinecolor="#d1d5db",
         tickformat=",.0f",
-        tickfont={"color": "#817780"},
+        tickfont={"color": "#6b7280"},
         title_text="VNĐ",
     )
     return figure
@@ -427,16 +464,18 @@ def build_monthly_cashflow_chart(
     monthly, labels = monthly_data
     figure = go.Figure()
     series = [
-        ("Thu nhập", "#39a77b"),
-        ("Chi tiêu", "#df527f"),
+        ("Thu nhập", "#15803d", "rgba(21, 128, 61, .10)"),
+        ("Chi tiêu", "#dc2626", "rgba(220, 38, 38, .10)"),
     ]
-    for label, color in series:
+    for label, color, fill_color in series:
         figure.add_trace(go.Scatter(
             x=labels,
             y=monthly[label].astype(float).tolist(),
             name=label,
             mode="lines+markers",
             line={"color": color, "width": 3, "shape": "spline"},
+            fill="tozeroy",
+            fillcolor=fill_color,
             marker={"size": 7, "line": {"color": "#ffffff", "width": 2}},
             hovertemplate=(
                 "%{x}<br>%{y:,.0f} đ<extra>" + label + "</extra>"
@@ -469,8 +508,8 @@ def build_monthly_comparison_chart(
     monthly, labels = monthly_data
     figure = go.Figure()
     for label, color in (
-        ("Thu nhập", "#39a77b"),
-        ("Chi tiêu", "#df527f"),
+        ("Thu nhập", "#15803d"),
+        ("Chi tiêu", "#dc2626"),
     ):
         figure.add_trace(go.Bar(
             x=labels,
@@ -526,14 +565,14 @@ def build_expense_category_chart(
         )
     ])
     palette = [
-        "#df527f",
-        "#f0bf5b",
-        "#9a7bd1",
-        "#55a8a0",
-        "#ed8e63",
-        "#79a9dc",
-        "#c875a2",
-        "#75b88b",
+        "#0e5c4f",
+        "#38bdf8",
+        "#a78bfa",
+        "#6366f1",
+        "#fbbf24",
+        "#c4b5fd",
+        "#0ea5e9",
+        "#fde68a",
     ]
     figure = go.Figure(go.Pie(
         labels=chart_data["Danh mục"],
@@ -542,7 +581,7 @@ def build_expense_category_chart(
         sort=False,
         textinfo="percent",
         textposition="inside",
-        textfont={"color": "#ffffff", "size": 12},
+        textfont={"color": "#172033", "size": 12},
         marker={
             "colors": [
                 palette[index % len(palette)]
@@ -564,7 +603,13 @@ def build_expense_category_chart(
         height=360,
         margin={"l": 8, "r": 8, "t": 58, "b": 8},
         paper_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
+        font={"family": "Inter, Segoe UI, sans-serif", "color": "#374151"},
+        transition={"duration": 620, "easing": "cubic-in-out"},
+        hoverlabel={
+            "bgcolor": "rgba(248, 250, 255, .98)",
+            "bordercolor": "rgba(139, 92, 246, .5)",
+            "font": {"color": "#374151"},
+        },
         legend={
             "orientation": "h",
             "yanchor": "top",
@@ -581,7 +626,7 @@ def build_expense_category_chart(
             "x": 0.5,
             "y": 0.5,
             "showarrow": False,
-            "font": {"color": "#514852", "size": 15},
+            "font": {"color": "#29231f", "size": 15},
         }],
     )
     return figure

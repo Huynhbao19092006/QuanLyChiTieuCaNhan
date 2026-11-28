@@ -28,6 +28,48 @@ class TransactionCsvImportTests(unittest.TestCase):
             "show_transactions()"
         )
 
+    def test_transaction_list_groups_filters_and_edit_actions(self):
+        transactions = [
+            SimpleNamespace(
+                id=1,
+                category_id=1,
+                transaction_type="expense",
+                amount=Decimal("12500"),
+                description="Bữa trưa",
+                transaction_date=date(2026, 11, 2),
+            )
+        ]
+        with (
+            patch.object(
+                transactions_view,
+                "load_data",
+                return_value=(transactions, self.categories),
+            ),
+            patch.object(
+                transactions_view.ui,
+                "tabs",
+                return_value="Danh sách giao dịch",
+            ),
+            patch.object(
+                transactions_view.sac,
+                "pagination",
+                return_value=1,
+            ),
+        ):
+            app = AppTest.from_string(
+                self.app_source,
+                default_timeout=20,
+            )
+            app.run()
+
+        self.assertEqual(
+            [entry.message for entry in app.exception],
+            [],
+        )
+        # Bảng giao dịch hiển thị bằng shadcn table (bidi_component)
+        self.assertTrue(app.get("bidi_component"))
+        self.assertEqual(len(app.expander), 2)
+
     def test_imports_vietnamese_csv_rows_with_correct_types_and_amounts(self):
         csv_content = (
             "Ngày,Loại,Danh mục,Số tiền,Mô tả\n"
@@ -41,7 +83,7 @@ class TransactionCsvImportTests(unittest.TestCase):
                 return_value=([], self.categories),
             ),
             patch.object(
-                transactions_view.sac,
+                transactions_view.ui,
                 "tabs",
                 return_value="Nhập CSV",
             ),
@@ -98,7 +140,7 @@ class TransactionCsvImportTests(unittest.TestCase):
             "load_data",
             return_value=([], self.categories),
         ), patch.object(
-            transactions_view.sac,
+            transactions_view.ui,
             "tabs",
             return_value="Nhập CSV",
         ), patch.object(

@@ -3,8 +3,9 @@
 import html
 from collections import Counter
 
+import pandas as pd
 import streamlit as st
-import streamlit_antd_components as sac
+import streamlit_shadcn_ui as ui
 
 from api_client import (
     create_category_api,
@@ -18,38 +19,27 @@ from ui.helpers import (
     load_data,
     show_page_title,
 )
-from ui.components import show_empty_state
+from ui.icons import icon
+from ui.shadcn import empty, millions, money, palette
 from ui.notifications import queue_notification
 
 
-def _category_cards(categories, transaction_counts):
-    columns = st.columns(3)
+def _category_cards(categories, transaction_counts, transaction_totals):
+    columns = st.columns(2)
     for index, category in enumerate(categories):
-        icon, color = category_visual(
-            category.name,
-            category.category_type,
-        )
-        category_type = (
-            "THU NHẬP"
-            if category.category_type == "income"
-            else "CHI TIÊU"
-        )
+        icon_name, color = category_visual(category.name, category.category_type)
+        count = transaction_counts.get(category.id, 0)
+        total = transaction_totals.get(category.id, 0)
         with columns[index % len(columns)]:
             st.markdown(
                 f"""
-                <div class="category-card"
-                    style="--category-color:{color}">
-                    <span class="category-icon">
-                        {html.escape(icon)}
-                    </span>
+                <div class="category-card" style="--category-color:{color}">
+                    <span class="category-icon">{icon(icon_name, 20)}</span>
                     <span class="category-card-copy">
-                        <small>{category_type}</small>
                         <strong>{html.escape(category.name)}</strong>
-                        <span>
-                            {transaction_counts.get(category.id, 0)}
-                            giao dịch
-                        </span>
+                        <small>{count} giao dịch</small>
                     </span>
+                    <span class="category-card-total">{money(total)}</span>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -80,66 +70,90 @@ def show_categories():
         if item.category_type == "income"
     ]
 
-    sac.tags(
-        [
-            sac.Tag(
-                label=f"Chi tiêu · {len(expense_categories)}",
-                icon=sac.AntIcon("TagsOutlined"),
-                color="#df527f",
-            ),
-            sac.Tag(
-                label=f"Thu nhập · {len(income_categories)}",
-                icon=sac.AntIcon("RiseOutlined"),
-                color="#d79c32",
-            ),
-        ],
-        size="md",
-        radius="lg",
-    )
-
-    if category_load_error:
-        st.error(category_load_error)
-    else:
-        active_category_type = sac.tabs(
-            ["Chi tiêu", "Thu nhập"],
-            index=0,
-            variant="outline",
-            color="#df527f",
-            use_container_width=True,
-            key="category_type_tabs_antd",
+    transaction_totals = {}
+    for item in transactions:
+        transaction_totals[item.category_id] = (
+            transaction_totals.get(item.category_id, 0) + item.amount
         )
-        if active_category_type == "Chi tiêu":
-            st.subheader("Danh mục chi tiêu")
-            if expense_categories:
-                _category_cards(expense_categories, transaction_counts)
-            else:
-                show_empty_state(
-                    "Chưa có danh mục chi tiêu",
-                    "Tạo danh mục để phân loại khoản chi.",
-                    icon="TagsOutlined",
-                )
+
+    metric_cols = st.columns(3)
+    with metric_cols[0]:
+        ui.metric_card("Tổng danh mục", str(len(categories)),
+                       description="Thu nhập và chi tiêu", key="cat_m_total")
+    with metric_cols[1]:
+        ui.metric_card("Danh mục chi tiêu", str(len(expense_categories)),
+                       description="Dùng để phân loại khoản chi", key="cat_m_expense")
+    with metric_cols[2]:
+        ui.metric_card("Danh mục thu nhập", str(len(income_categories)),
+                       description="Dùng để ghi nhận khoản thu", key="cat_m_income")
+
+    list_col, form_col = st.columns([1.7, 1], gap="medium")
+
+    with list_col, st.container(border=True, key="card-cat-list"):
+        st.markdown('<div class="section-head"><h3>Danh sách danh mục</h3>'
+                    '<p>Số giao dịch và tổng tiền theo từng danh mục</p></div>',
+                    unsafe_allow_html=True)
+        if category_load_error:
+            st.error(category_load_error)
         else:
-            st.subheader("Danh mục thu nhập")
-            if income_categories:
-                _category_cards(income_categories, transaction_counts)
+            active_category_type = ui.tabs(
+                ["Chi tiêu", "Thu nhập"],
+                value="Chi tiêu",
+                key="category_type_tabs",
+            )
+            shown = expense_categories if active_category_type == "Chi tiêu" else income_categories
+            if shown:
+                _category_cards(shown, transaction_counts, transaction_totals)
+                shares = sorted(
+                    ((c.name, transaction_totals.get(c.id, 0)) for c in shown),
+                    key=lambda kv: -kv[1],
+                )
+                shares = [(name, value) for name, value in shares if value > 0][:5]
+                if shares:
+                    with palette("category", "cat"):
+                        ui.pie_chart(
+                            pd.DataFrame({
+                                "Danh mục": [name for name, _ in shares],
+                                "Triệu đồng": [millions(value) for _, value in shares],
+                            }),
+                            names="Danh mục",
+                            values="Triệu đồng",
+                            donut=True,
+                            title=f"Tỷ trọng {active_category_type.lower()} theo danh mục",
+                            description="5 danh mục lớn nhất, đơn vị triệu đồng",
+                            key="cat_pie",
+                        )
             else:
-                show_empty_state(
-                    "Chưa có danh mục thu nhập",
-                    "Tạo danh mục để ghi nhận các khoản thu.",
-                    icon="RiseOutlined",
+                empty(
+                    f"Chưa có danh mục {active_category_type.lower()}",
+                    "Tạo danh mục ở khung bên phải.",
+                    key="cat_empty",
                 )
 
-    with st.expander(
-        "Thêm danh mục",
-        expanded=not categories and not category_load_error,
-    ):
-        category_type_label = sac.segmented(
+    with form_col:
+        _render_category_forms(
+            categories,
+            transactions,
+            category_load_error,
+            transaction_load_error,
+        )
+
+
+def _render_category_forms(
+    categories,
+    transactions,
+    category_load_error,
+    transaction_load_error,
+):
+    """Khung thêm mới và khung sửa/xóa danh mục (cột bên phải)."""
+    with st.container(border=True, key="card-cat-add"):
+        st.markdown('<div class="section-head"><h3>Thêm danh mục</h3>'
+                    '<p>Danh mục thu và chi được tách riêng</p></div>',
+                    unsafe_allow_html=True)
+        category_type_label = ui.tabs(
             ["Chi tiêu", "Thu nhập"],
-            index=0,
-            label="Loại danh mục",
-            size="sm",
-            color="#df527f",
-            key="add_category_type_antd",
+            value="Chi tiêu",
+            key="add_category_type",
         )
         category_type = (
             "expense"
@@ -154,6 +168,7 @@ def show_categories():
             submitted = st.form_submit_button(
                 "Thêm danh mục",
                 type="primary",
+                width="stretch",
             )
 
         if submitted:
@@ -189,23 +204,23 @@ def show_categories():
         for item in categories
     }
 
-    with st.expander("Chỉnh sửa hoặc xóa danh mục"):
+    with st.container(border=True, key="card-cat-edit"):
+        st.markdown('<div class="section-head"><h3>Sửa hoặc xóa</h3>'
+                    '<p>Chọn danh mục cần thay đổi</p></div>',
+                    unsafe_allow_html=True)
         selected_label = st.selectbox(
             "Chọn danh mục",
             list(category_map),
             key="manage_category_select",
         )
         selected_category = category_map[selected_label]
-        edited_type_label = sac.segmented(
+        edited_type_label = ui.tabs(
             ["Chi tiêu", "Thu nhập"],
-            index=(
-                0
+            value=(
+                "Chi tiêu"
                 if selected_category.category_type == "expense"
-                else 1
+                else "Thu nhập"
             ),
-            label="Loại danh mục",
-            size="sm",
-            color="#df527f",
             key=f"edit_category_type_{selected_category.id}",
         )
         edited_type = (

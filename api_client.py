@@ -21,6 +21,8 @@ API_BASE_URL = os.getenv(
 # Render Free có thể mất 50 giây hoặc hơn để khởi động.
 # 15 giây trước đây có thể khiến yêu cầu đăng nhập bị timeout.
 API_TIMEOUT = (15, 90)
+AVATAR_TIMEOUT = (5, 20)
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
 
 
 # =====================================================
@@ -126,10 +128,10 @@ def register(username, email, password):
 # =====================================================
 
 def login(username, password, scopes=None):
-    username = username.strip()
+    identifier = username.strip()
 
-    if not username or not password:
-        return False, "Vui lòng nhập tên đăng nhập và mật khẩu."
+    if not identifier or not password:
+        return False, "Vui lòng nhập email/tên đăng nhập và mật khẩu."
 
     if scopes is None:
         scopes = [
@@ -204,6 +206,80 @@ def get_current_user():
     return result if success else None
 
 
+def get_avatar_api():
+    try:
+        response = requests.get(
+            f"{API_BASE_URL}/users/me/avatar",
+            headers=get_headers(),
+            timeout=AVATAR_TIMEOUT,
+        )
+    except requests.Timeout:
+        return False, "Tải ảnh đại diện quá thời gian chờ."
+    except requests.ConnectionError:
+        return False, "Không thể kết nối đến máy chủ FastAPI."
+    except requests.RequestException as error:
+        return False, f"Lỗi tải ảnh đại diện: {error}"
+
+    if response.status_code == 404:
+        return True, None
+    if not response.ok:
+        return _handle_response(response)
+
+    content_type = response.headers.get(
+        "Content-Type",
+        "",
+    ).split(";", maxsplit=1)[0].strip().lower()
+    if content_type != "image/webp":
+        return False, "Máy chủ trả về định dạng ảnh không hợp lệ."
+    if len(response.content) > AVATAR_MAX_BYTES:
+        return False, "Ảnh đại diện từ máy chủ vượt quá giới hạn."
+
+    return True, response.content
+
+
+def update_avatar_api(image_data, file_name, content_type):
+    try:
+        response = requests.put(
+            f"{API_BASE_URL}/users/me/avatar",
+            headers=get_headers(),
+            files={
+                "avatar": (
+                    file_name,
+                    image_data,
+                    content_type,
+                )
+            },
+            timeout=AVATAR_TIMEOUT,
+        )
+    except requests.Timeout:
+        return False, "Lưu ảnh đại diện quá thời gian chờ."
+    except requests.ConnectionError:
+        return False, "Không thể kết nối đến máy chủ FastAPI."
+    except requests.RequestException as error:
+        return False, f"Lỗi lưu ảnh đại diện: {error}"
+
+    if not response.ok:
+        return _handle_response(response)
+
+    content_type = response.headers.get(
+        "Content-Type",
+        "",
+    ).split(";", maxsplit=1)[0].strip().lower()
+    if content_type != "image/webp":
+        return False, "Máy chủ không xác nhận ảnh đại diện đã lưu."
+    if len(response.content) > AVATAR_MAX_BYTES:
+        return False, "Ảnh đại diện từ máy chủ vượt quá giới hạn."
+
+    return True, response.content
+
+
+def delete_avatar_api():
+    return _request(
+        "DELETE",
+        "/users/me/avatar",
+    )
+
+
 def update_profile_api(email):
     email = email.strip().lower()
 
@@ -228,6 +304,31 @@ def change_password_api(current_password, new_password):
             "current_password": current_password,
             "new_password": new_password,
         },
+    )
+
+
+def request_password_reset_api(email):
+    email = email.strip().lower()
+    if "@" not in email or "." not in email:
+        return False, "Vui lòng nhập email hợp lệ."
+
+    return _request(
+        "POST",
+        "/auth/password-reset/request",
+        json={"email": email},
+    )
+
+
+def confirm_password_reset_api(token, new_password):
+    if not token:
+        return False, "Liên kết đặt lại mật khẩu không hợp lệ."
+    if len(new_password) < 8 or len(new_password) > 128:
+        return False, "Mật khẩu mới cần có từ 8 đến 128 ký tự."
+
+    return _request(
+        "POST",
+        "/auth/password-reset/confirm",
+        json={"token": token, "new_password": new_password},
     )
 
 
@@ -460,5 +561,9 @@ def logout():
     st.session_state.pop("access_token", None)
     st.session_state.pop("token_type", None)
     st.session_state.pop("user", None)
+    st.session_state.pop("_avatar_user_id", None)
+    st.session_state.pop("_avatar_loaded", None)
+    st.session_state.pop("avatar_data", None)
+    st.session_state.pop("avatar_load_error", None)
 
     st.session_state["logged_in"] = False

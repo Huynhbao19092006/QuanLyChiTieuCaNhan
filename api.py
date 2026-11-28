@@ -1,15 +1,24 @@
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from io import BytesIO
 from typing import Literal, Optional
+import hashlib
+import os
+import secrets
+import smtplib
+from email.message import EmailMessage
 
 from fastapi import (
     FastAPI,
     Depends,
+    File,
     HTTPException,
+    Response,
     status,
     Security,
     Query,
+    UploadFile,
 )
 
 from fastapi.security import (
@@ -18,12 +27,13 @@ from fastapi.security import (
 )
 
 from pydantic import BaseModel, EmailStr, Field
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlmodel import Session, select
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from database import engine, create_db_and_tables
-from models import Budget, User, Category, Transaction
+from models import Budget, PasswordResetToken, User, Category, Transaction
 
 from auth import (
     oauth2_scheme,
@@ -49,6 +59,11 @@ app = FastAPI(
     ),
     version="3.0.0",
 )
+
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_MAX_PIXELS = 20_000_000
+AVATAR_SIZE = (512, 512)
+AVATAR_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 
 # =====================================================
@@ -79,6 +94,7 @@ class UserRead(BaseModel):
     id: int
     username: str
     email: EmailStr
+    has_avatar: bool = False
 
 
 class UserUpdate(BaseModel):
@@ -90,9 +106,72 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class Token(BaseModel):
     access_token: str
     token_type: str
+
+
+def _normalize_avatar_image(image_data):
+    try:
+        with Image.open(BytesIO(image_data)) as image:
+            if image.format not in AVATAR_FORMATS:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.",
+                )
+            if image.width * image.height > AVATAR_MAX_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Kích thước ảnh quá lớn.",
+                )
+            image.verify()
+
+        with Image.open(BytesIO(image_data)) as image:
+            image = ImageOps.exif_transpose(image)
+            if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+                rgba_image = image.convert("RGBA")
+                background = Image.new(
+                    "RGBA",
+                    rgba_image.size,
+                    (255, 255, 255, 255),
+                )
+                image = Image.alpha_composite(
+                    background,
+                    rgba_image,
+                ).convert("RGB")
+            else:
+                image = image.convert("RGB")
+
+            image.thumbnail(AVATAR_SIZE, Image.Resampling.LANCZOS)
+            normalized = BytesIO()
+            image.save(
+                normalized,
+                format="WEBP",
+                quality=85,
+                method=6,
+            )
+            return normalized.getvalue()
+    except HTTPException:
+        raise
+    except (
+        Image.DecompressionBombError,
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+    ) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="Tệp tải lên không phải ảnh hợp lệ.",
+        ) from error
 
 
 # =====================================================
@@ -281,10 +360,13 @@ def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: Session = Depends(get_db),
 ):
-    username = form_data.username.strip()
+    identifier = form_data.username.strip()
 
     user = session.exec(
-        select(User).where(User.username == username)
+        select(User).where(
+            (User.username == identifier)
+            | (User.email == identifier.lower())
+        )
     ).first()
 
     if (
@@ -402,6 +484,7 @@ def read_users_me(
         "id": current_user.id,
         "username": current_user.username,
         "email": current_user.email,
+        "has_avatar": current_user.avatar_data is not None,
     }
 
 
@@ -456,7 +539,109 @@ def update_my_profile(
         "id": current_user.id,
         "username": current_user.username,
         "email": current_user.email,
+        "has_avatar": current_user.avatar_data is not None,
     }
+
+
+@app.get(
+    "/users/me/avatar",
+    tags=["user"],
+)
+def read_my_avatar(
+    current_user: User = Security(
+        get_current_user,
+        scopes=["me"],
+    ),
+):
+    if not current_user.avatar_data:
+        raise HTTPException(
+            status_code=404,
+            detail="Tài khoản chưa có ảnh đại diện.",
+        )
+
+    return Response(
+        content=current_user.avatar_data,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.put(
+    "/users/me/avatar",
+    tags=["user"],
+)
+async def update_my_avatar(
+    avatar: UploadFile = File(...),
+    current_user: User = Security(
+        get_current_user,
+        scopes=["me"],
+    ),
+    session: Session = Depends(get_db),
+):
+    if avatar.content_type not in {
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+    }:
+        raise HTTPException(
+            status_code=415,
+            detail="Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.",
+        )
+
+    image_data = await avatar.read(AVATAR_MAX_BYTES + 1)
+    if len(image_data) > AVATAR_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Ảnh đại diện không được lớn hơn 2 MB.",
+        )
+
+    normalized_image = _normalize_avatar_image(image_data)
+    current_user.avatar_data = normalized_image
+
+    try:
+        session.add(current_user)
+        session.commit()
+        session.refresh(current_user)
+    except SQLAlchemyError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Không thể lưu ảnh đại diện.",
+        ) from error
+
+    return Response(
+        content=current_user.avatar_data,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.delete(
+    "/users/me/avatar",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["user"],
+)
+def delete_my_avatar(
+    current_user: User = Security(
+        get_current_user,
+        scopes=["me"],
+    ),
+    session: Session = Depends(get_db),
+):
+    if current_user.avatar_data is not None:
+        current_user.avatar_data = None
+
+        try:
+            session.add(current_user)
+            session.commit()
+        except SQLAlchemyError as error:
+            session.rollback()
+            raise HTTPException(
+                status_code=500,
+                detail="Không thể xóa ảnh đại diện.",
+            ) from error
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # =====================================================
@@ -506,6 +691,164 @@ def change_my_password(
             "Vui lòng đăng nhập lại."
         )
     }
+
+
+# =====================================================
+# 13. QUÊN VÀ ĐẶT LẠI MẬT KHẨU
+# =====================================================
+
+def _password_reset_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _send_password_reset_email(email: str, reset_url: str) -> None:
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    smtp_username = os.getenv("SMTP_USERNAME", "").strip()
+    smtp_password = os.getenv("SMTP_PASSWORD", "").strip()
+    smtp_from = os.getenv("SMTP_FROM", smtp_username).strip()
+
+    if not smtp_host or not smtp_username or not smtp_password or not smtp_from:
+        raise RuntimeError(
+            "Chưa cấu hình SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD và SMTP_FROM."
+        )
+
+    message = EmailMessage()
+    message["Subject"] = "Đặt lại mật khẩu - Personal Finance"
+    message["From"] = smtp_from
+    message["To"] = email
+    message.set_content(
+        "Bạn vừa yêu cầu đặt lại mật khẩu.\n\n"
+        f"Mở liên kết sau để đặt lại mật khẩu:\n{reset_url}\n\n"
+        "Liên kết hết hạn sau 30 phút.\n"
+        "Nếu bạn không yêu cầu, hãy bỏ qua email này."
+    )
+    message.add_alternative(
+        f"""
+        <html>
+          <body style="font-family:Arial,sans-serif;color:#1b2540">
+            <h2>Đặt lại mật khẩu</h2>
+            <p>Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản Personal Finance.</p>
+            <p>
+              <a href="{reset_url}"
+                 style="display:inline-block;padding:12px 18px;background:#5b8cff;color:white;
+                        text-decoration:none;border-radius:8px;font-weight:bold">
+                Đặt lại mật khẩu
+              </a>
+            </p>
+            <p>Liên kết hết hạn sau 30 phút.</p>
+            <p>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
+          </body>
+        </html>
+        """,
+        subtype="html",
+    )
+
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as smtp:
+        smtp.starttls()
+        smtp.login(smtp_username, smtp_password)
+        smtp.send_message(message)
+
+
+@app.post("/auth/password-reset/request", tags=["auth"])
+def request_password_reset(
+    payload: PasswordResetRequest,
+    session: Session = Depends(get_db),
+):
+    user = session.exec(
+        select(User).where(User.email == payload.email.strip().lower())
+    ).first()
+
+    if user:
+        token = secrets.token_urlsafe(32)
+        token_hash = _password_reset_token_hash(token)
+
+        old_tokens = session.exec(
+            select(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        ).all()
+        for old_token in old_tokens:
+            old_token.used_at = datetime.now(timezone.utc)
+
+        reset_token = PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        )
+        session.add(reset_token)
+        session.commit()
+
+        app_base_url = os.getenv(
+            "APP_BASE_URL",
+            "http://127.0.0.1:8501",
+        ).strip().rstrip("/")
+        reset_url = f"{app_base_url}/?reset_token={token}"
+
+        try:
+            _send_password_reset_email(user.email, reset_url)
+        except (RuntimeError, smtplib.SMTPException, OSError) as error:
+            reset_token.used_at = datetime.now(timezone.utc)
+            session.add(reset_token)
+            session.commit()
+            raise HTTPException(
+                status_code=503,
+                detail=f"Không thể gửi email đặt lại mật khẩu: {error}",
+            )
+
+    return {
+        "message": (
+            "Nếu email tồn tại trong hệ thống, "
+            "chúng tôi đã gửi hướng dẫn đặt lại mật khẩu."
+        )
+    }
+
+
+@app.post("/auth/password-reset/confirm", tags=["auth"])
+def confirm_password_reset(
+    payload: PasswordResetConfirm,
+    session: Session = Depends(get_db),
+):
+    token_hash = _password_reset_token_hash(payload.token)
+    reset_token = session.exec(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == token_hash,
+        )
+    ).first()
+
+    if not reset_token or reset_token.used_at is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Liên kết đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.",
+        )
+
+    expires_at = reset_token.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        reset_token.used_at = datetime.now(timezone.utc)
+        session.add(reset_token)
+        session.commit()
+        raise HTTPException(
+            status_code=400,
+            detail="Liên kết đặt lại mật khẩu đã hết hạn.",
+        )
+
+    user = session.get(User, reset_token.user_id)
+    if not user:
+        raise HTTPException(
+            status_code=400,
+            detail="Liên kết đặt lại mật khẩu không hợp lệ.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    reset_token.used_at = datetime.now(timezone.utc)
+    session.add(user)
+    session.add(reset_token)
+    session.commit()
+
+    return {"message": "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại."}
 
 
 # =====================================================

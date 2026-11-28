@@ -4,7 +4,8 @@ import html
 from datetime import date
 
 import streamlit as st
-import streamlit_antd_components as sac
+import pandas as pd
+import streamlit_shadcn_ui as ui
 
 from api_client import (
     create_budget_api,
@@ -13,16 +14,14 @@ from api_client import (
     update_budget_api,
 )
 from services.budget_service import validate_budget_amount
-from ui.components import show_empty_state
 from ui.helpers import (
     budget_usage_rows,
-    category_visual,
-    format_money,
     get_api_error,
     load_data,
     show_page_title,
 )
 from ui.notifications import queue_notification
+from ui.shadcn import empty, millions, money, palette, tone
 
 
 MONTH_NAMES = [
@@ -59,18 +58,15 @@ def show_budget():
         return
 
     today = date.today()
-    month_col, year_col = st.columns([3, 1])
+    month_col, year_col, _ = st.columns([1, 1, 2.2])
     with month_col:
-        selected_month = sac.segmented(
-            MONTH_NAMES,
-            label="Tháng",
+        month = st.selectbox(
+            "Tháng",
+            options=range(1, 13),
             index=today.month - 1,
-            size="sm",
-            color="#df527f",
-            use_container_width=True,
-            key="budget_month_antd",
+            format_func=lambda value: MONTH_NAMES[value - 1],
+            key="budget_month",
         )
-        month = MONTH_NAMES.index(selected_month) + 1
     with year_col:
         years = list(range(today.year - 5, today.year + 2))
         year = st.selectbox(
@@ -101,90 +97,22 @@ def show_budget():
         start=0,
     )
 
-    budget_col, spent_col, remaining_col = st.columns(3)
-    budget_col.metric("Tổng ngân sách", format_money(total_budget))
-    spent_col.metric("Đã chi", format_money(total_spent))
-    remaining_col.metric(
-        "Còn lại",
-        format_money(total_budget - total_spent),
-    )
-
-    st.subheader("Tiến độ theo danh mục")
-    if usage_rows:
-        for row in usage_rows:
-            icon, color = category_visual(
-                row["category_name"],
-                "expense",
-            )
-            with st.container(border=True):
-                name_col, amount_col = st.columns([1.2, 1])
-                with name_col:
-                    st.markdown(
-                        f'<span class="budget-category-icon" '
-                        f'style="--category-color:{color}">'
-                        f'{html.escape(icon)}</span> '
-                        f'**{html.escape(row["category_name"])}**',
-                        unsafe_allow_html=True,
-                    )
-                with amount_col:
-                    st.markdown(
-                        f'<div class="budget-amounts">'
-                        f'<strong>{format_money(row["spent"])}</strong>'
-                        f' <span>/ {format_money(row["amount"])}</span>'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                st.progress(min(row["percentage"] / 100, 1.0))
-                if row["percentage"] > 100:
-                    sac.alert(
-                        label="Đã vượt ngân sách",
-                        description=(
-                            f"Vượt {format_money(-row['remaining'])}."
-                        ),
-                        color="error",
-                        variant="light",
-                        icon=sac.AntIcon("WarningOutlined"),
-                        key=f"budget_usage_alert_{row['category_id']}",
-                    )
-                elif row["percentage"] >= 80:
-                    sac.alert(
-                        label="Sắp chạm hạn mức",
-                        description=(
-                            f"Còn {format_money(row['remaining'])}."
-                        ),
-                        color="warning",
-                        variant="light",
-                        icon=sac.AntIcon("ExclamationCircleOutlined"),
-                        key=f"budget_usage_alert_{row['category_id']}",
-                    )
-                else:
-                    sac.tags(
-                        [
-                            sac.Tag(
-                                label=(
-                                    f"Đã dùng {row['percentage']:.1f}%"
-                                ),
-                                icon=sac.AntIcon("CheckCircleOutlined"),
-                                color="#df527f",
-                            ),
-                            sac.Tag(
-                                label=(
-                                    f"Còn {format_money(row['remaining'])}"
-                                ),
-                                color="green",
-                            ),
-                        ],
-                        size="sm",
-                        radius="lg",
-                        key=f"budget_usage_tags_{row['category_id']}",
-                    )
-    else:
-        show_empty_state(
-            "Chưa có ngân sách tháng này",
-            "Thêm hạn mức theo danh mục để theo dõi tiến độ chi tiêu.",
-            icon="WalletOutlined",
-        )
+    over_count = sum(row["percentage"] > 100 for row in usage_rows)
+    used_pct = float(total_spent / total_budget * 100) if total_budget else 0
+    metric_cols = st.columns(4)
+    with metric_cols[0]:
+        ui.metric_card("Tổng ngân sách", money(total_budget),
+                       description=f"{len(usage_rows)} danh mục có hạn mức", key="bud_m_total")
+    with metric_cols[1]:
+        ui.metric_card("Đã chi", money(total_spent),
+                       description=f"Đã dùng {used_pct:.0f}% tổng hạn mức", key="bud_m_spent")
+    with metric_cols[2]:
+        ui.metric_card("Còn lại", money(total_budget - total_spent),
+                       description=f"{MONTH_NAMES[month - 1]}/{year}", key="bud_m_left")
+    with metric_cols[3]:
+        ui.metric_card("Vượt hạn mức", f"{over_count} danh mục",
+                       description="Cần điều chỉnh chi tiêu" if over_count else "Tất cả trong hạn mức",
+                       key="bud_m_over")
 
     expense_categories = [
         item for item in categories
@@ -195,15 +123,83 @@ def show_budget():
         for item in budgets
     }
 
-    with st.expander(
-        "Thêm hoặc cập nhật ngân sách",
-        expanded=not budgets,
-    ):
+    progress_col, form_col = st.columns([1.7, 1], gap="medium")
+    with progress_col:
+        _render_progress(usage_rows, month, year)
+    with form_col:
+        _render_budget_forms(
+            budgets,
+            budgets_by_category,
+            expense_categories,
+            year,
+            month,
+        )
+
+
+def _render_progress(usage_rows, month, year):
+    """Biểu đồ hạn mức – đã chi và thanh tiến độ từng danh mục."""
+    if not usage_rows:
+        with st.container(border=True, key="card-bud-empty"):
+            empty(
+                "Chưa có ngân sách tháng này",
+                "Thêm hạn mức theo danh mục ở khung bên phải để theo dõi tiến độ.",
+                key="bud_empty",
+            )
+        return
+
+    rows = sorted(usage_rows, key=lambda r: -r["percentage"])
+    chart_df = pd.DataFrame([
+        {
+            "Danh mục": row["category_name"],
+            "Hạn mức": millions(row["amount"]),
+            "Đã chi": millions(row["spent"]),
+        }
+        for row in rows
+    ])
+    with palette("balance", "budget"):
+        ui.bar_chart(
+            chart_df,
+            x="Danh mục",
+            y={"Hạn mức": "Hạn mức", "Đã chi": "Đã chi"},
+            title="Hạn mức và số đã chi",
+            description=f"{MONTH_NAMES[month - 1]}/{year}, đơn vị triệu đồng",
+            key="bud_chart",
+        )
+
+    with st.container(border=True, key="card-bud-progress"):
+        st.markdown('<div class="section-head"><h3>Tiến độ theo danh mục</h3>'
+                    '<p>Xếp theo mức sử dụng cao nhất</p></div>', unsafe_allow_html=True)
+        for row in rows:
+            pct = row["percentage"]
+            if pct > 100:
+                level, status = "danger", f"Vượt {money(-row['remaining'])}"
+            elif pct >= 80:
+                level, status = "warning", f"Sắp chạm hạn mức, còn {money(row['remaining'])}"
+            else:
+                level, status = "primary", f"Còn {money(row['remaining'])}"
+            with tone(level, f"bud_{row['id']}"):
+                ui.progress(
+                    min(pct, 100),
+                    label=f"{row['category_name']}: {money(row['spent'])} / {money(row['amount'])}",
+                    show_value=True,
+                    key=f"bud_prog_{row['id']}",
+                )
+            st.markdown(f'<p class="progress-note progress-note--{level}">{html.escape(status)}</p>',
+                        unsafe_allow_html=True)
+
+
+def _render_budget_forms(budgets, budgets_by_category, expense_categories, year, month):
+    """Khung đặt/cập nhật và khung xóa ngân sách (cột bên phải)."""
+
+    with st.container(border=True, key="card-bud-add"):
+        st.markdown('<div class="section-head"><h3>Đặt hạn mức</h3>'
+                    f'<p>Áp dụng cho {MONTH_NAMES[month - 1].lower()}/{year}</p></div>',
+                    unsafe_allow_html=True)
         if not expense_categories:
-            show_empty_state(
+            empty(
                 "Chưa có danh mục chi tiêu",
                 "Tạo danh mục trước khi đặt ngân sách.",
-                icon="TagsOutlined",
+                key="bud_no_category",
             )
         else:
             category_map = {
@@ -242,6 +238,7 @@ def show_budget():
                         else "Lưu ngân sách"
                     ),
                     type="primary",
+                    width="stretch",
                 )
 
             if submitted:
@@ -278,11 +275,13 @@ def show_budget():
                         st.error(get_api_error(response))
 
     if budgets:
-        with st.expander("Xóa ngân sách"):
+        with st.container(border=True, key="card-bud-delete"):
+            st.markdown('<div class="section-head"><h3>Xóa hạn mức</h3></div>',
+                        unsafe_allow_html=True)
             budget_map = {
                 (
                     f"{item['category_name']} · "
-                    f"{format_money(item['amount'])}"
+                    f"{money(item['amount'])}"
                 ): item
                 for item in budgets
             }

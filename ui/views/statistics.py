@@ -1,24 +1,21 @@
 """Thống kê và phân tích."""
 
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
-import streamlit_antd_components as sac
+import streamlit_shadcn_ui as ui
 
-from ui.components import show_empty_state
 from ui.helpers import (
-    format_money,
     load_data,
     show_page_title,
     transaction_dataframe,
 )
+from ui.shadcn import empty, millions, money, palette, records_table, tone
 
 
 CHART_COLORS = {
-    "Thu nhập": "#39a77b",
-    "Chi tiêu": "#df527f",
+    "Thu nhập": "#15803d",
+    "Chi tiêu": "#dc2626",
 }
-
 
 def _group_cashflow_by_period(filtered_df, period):
     chart_df = filtered_df[
@@ -51,173 +48,6 @@ def _group_cashflow_by_period(filtered_df, period):
     return totals, order
 
 
-def _build_cashflow_chart(filtered_df, period):
-    totals, order = _group_cashflow_by_period(filtered_df, period)
-
-    figure = go.Figure()
-    for label, color in CHART_COLORS.items():
-        figure.add_trace(go.Bar(
-            x=order,
-            y=totals[label],
-            name=label,
-            marker={"color": color, "cornerradius": 7},
-            hovertemplate=(
-                "%{x}<br>%{y:,.0f} đ<extra>" + label + "</extra>"
-            ),
-        ))
-
-    figure.update_layout(
-        barmode="group",
-        title={
-            "text": f"Thu nhập và chi tiêu theo {period.lower()}",
-            "x": 0.02,
-            "xanchor": "left",
-        },
-        height=390,
-        margin={"l": 16, "r": 16, "t": 58, "b": 20},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
-        legend={
-            "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1.01,
-            "x": 0,
-        },
-        hovermode="x unified",
-    )
-    figure.update_xaxes(
-        categoryorder="array",
-        categoryarray=order,
-        showgrid=False,
-        linecolor="#eee7eb",
-    )
-    figure.update_yaxes(
-        title_text="VNĐ",
-        tickformat=",.0f",
-        gridcolor="#f0ebee",
-        zerolinecolor="#e8e0e5",
-    )
-    return figure
-
-
-def _build_cashflow_trend_chart(filtered_df, period):
-    totals, order = _group_cashflow_by_period(filtered_df, period)
-    figure = go.Figure()
-    for label, color in CHART_COLORS.items():
-        figure.add_trace(go.Scatter(
-            x=order,
-            y=totals[label],
-            name=label,
-            mode="lines+markers",
-            line={"color": color, "width": 3, "shape": "spline"},
-            marker={
-                "size": 7,
-                "line": {"color": "#ffffff", "width": 2},
-            },
-            hovertemplate=(
-                "%{x}<br>%{y:,.0f} đ<extra>" + label + "</extra>"
-            ),
-        ))
-
-    figure.update_layout(
-        title={
-            "text": f"Xu hướng thu chi theo {period.lower()}",
-            "x": 0.02,
-            "xanchor": "left",
-        },
-        height=360,
-        margin={"l": 16, "r": 16, "t": 58, "b": 20},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
-        legend={
-            "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1.01,
-            "x": 0,
-        },
-        hovermode="x unified",
-    )
-    figure.update_xaxes(
-        categoryorder="array",
-        categoryarray=order,
-        showgrid=False,
-        linecolor="#eee7eb",
-    )
-    figure.update_yaxes(
-        title_text="VNĐ",
-        tickformat=",.0f",
-        gridcolor="#f0ebee",
-        zerolinecolor="#e8e0e5",
-    )
-    return figure
-
-
-def _build_category_chart(expense_df):
-    category_totals = (
-        expense_df.groupby("Danh mục")["Số tiền"]
-        .sum()
-        .sort_values(ascending=False)
-    )
-    figure = go.Figure(go.Pie(
-        labels=category_totals.index.tolist(),
-        values=category_totals.values.tolist(),
-        hole=0.62,
-        sort=False,
-        textinfo="percent",
-        textposition="inside",
-        textfont={"color": "#ffffff", "size": 12},
-        marker={
-            "colors": [
-                "#df527f",
-                "#f0bf5b",
-                "#9a7bd1",
-                "#55a8a0",
-                "#ed8e63",
-                "#79a9dc",
-                "#c875a2",
-                "#75b88b",
-            ],
-            "line": {"color": "#ffffff", "width": 3},
-        },
-        hovertemplate=(
-            "%{label}<br>%{value:,.0f} đ"
-            "<br>%{percent}<extra></extra>"
-        ),
-    ))
-    figure.update_layout(
-        title={
-            "text": "Cơ cấu chi tiêu theo danh mục",
-            "x": 0.02,
-            "xanchor": "left",
-        },
-        height=390,
-        margin={"l": 16, "r": 16, "t": 58, "b": 20},
-        paper_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter, Segoe UI, sans-serif", "color": "#514852"},
-        legend={
-            "orientation": "h",
-            "yanchor": "top",
-            "y": -0.02,
-            "x": 0.5,
-            "xanchor": "center",
-        },
-        uniformtext={"minsize": 10, "mode": "hide"},
-        annotations=[{
-            "text": (
-                f"<b>{category_totals.sum():,.0f} đ</b>"
-                "<br><span style='font-size:11px'>Đã chi</span>"
-            ),
-            "x": 0.5,
-            "y": 0.5,
-            "showarrow": False,
-            "font": {"color": "#514852", "size": 15},
-        }],
-    )
-    return figure
-
-
 def show_statistics():
     show_page_title(
         "Thống kê và phân tích",
@@ -226,13 +56,14 @@ def show_statistics():
 
     transactions, categories = load_data()
     if not transactions:
-        show_empty_state(
+        empty(
             "Chưa có dữ liệu thống kê",
             "Thêm giao dịch để xem biểu đồ và phân tích tài chính.",
-            icon="BarChartOutlined",
+            key="stat_empty",
         )
         return
 
+    # 1. Chuẩn hóa dữ liệu bằng pandas
     df = transaction_dataframe(transactions, categories)
     df["Ngày"] = pd.to_datetime(df["Ngày"], errors="coerce")
     df = df.dropna(subset=["Ngày"])
@@ -240,31 +71,25 @@ def show_statistics():
         st.warning("Không có dữ liệu ngày hợp lệ để thống kê.")
         return
 
-    with st.container(border=True):
-        st.subheader("Khoảng thời gian")
-        date_cols = st.columns([1, 1, 1.1])
-        with date_cols[0]:
-            start_date = st.date_input(
-                "Từ ngày",
-                value=df["Ngày"].min().date(),
-                key="statistics_start_date",
-            )
-        with date_cols[1]:
-            end_date = st.date_input(
-                "Đến ngày",
-                value=df["Ngày"].max().date(),
-                key="statistics_end_date",
-            )
-        with date_cols[2]:
-            period = sac.segmented(
-                ["Ngày", "Tuần", "Tháng"],
-                index=2,
-                label="Gom nhóm theo",
-                size="sm",
-                color="#df527f",
-                use_container_width=True,
-                key="statistics_period",
-            )
+    # 2. Bộ lọc thời gian
+    date_cols = st.columns([1, 1, 1.3])
+    with date_cols[0]:
+        start_date = st.date_input(
+            "Từ ngày",
+            format="DD/MM/YYYY",
+            value=df["Ngày"].min().date(),
+            key="statistics_start_date",
+        )
+    with date_cols[1]:
+        end_date = st.date_input(
+            "Đến ngày",
+            format="DD/MM/YYYY",
+            value=df["Ngày"].max().date(),
+            key="statistics_end_date",
+        )
+    with date_cols[2]:
+        st.markdown('<p class="field-label">Gom nhóm theo</p>', unsafe_allow_html=True)
+        period = ui.tabs(["Ngày", "Tuần", "Tháng"], value="Tháng", key="statistics_period")
 
     if start_date > end_date:
         st.error("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
@@ -275,117 +100,150 @@ def show_statistics():
         & (df["Ngày"].dt.date <= end_date)
     ].copy()
     if filtered_df.empty:
-        show_empty_state(
+        empty(
             "Không có giao dịch trong khoảng này",
-            "Không có giao dịch trong khoảng thời gian này. "
             "Hãy chọn khoảng thời gian khác.",
-            icon="FileSearchOutlined",
+            key="stat_range_empty",
         )
         return
 
-    income = filtered_df.loc[
-        filtered_df["Loại"] == "Thu nhập",
-        "Số tiền",
-    ].sum()
-    expense = filtered_df.loc[
-        filtered_df["Loại"] == "Chi tiêu",
-        "Số tiền",
-    ].sum()
+    # 3. Chỉ số tổng hợp
+    income = filtered_df.loc[filtered_df["Loại"] == "Thu nhập", "Số tiền"].sum()
+    expense = filtered_df.loc[filtered_df["Loại"] == "Chi tiêu", "Số tiền"].sum()
     balance = income - expense
+    ratio = expense / income * 100 if income > 0 else None
 
-    metric_cols = st.columns(3)
-    metric_cols[0].metric("Tổng thu nhập", format_money(income))
-    metric_cols[1].metric("Tổng chi tiêu", format_money(expense))
-    metric_cols[2].metric("Chênh lệch thu - chi", format_money(balance))
+    metric_cols = st.columns(4)
+    with metric_cols[0]:
+        ui.metric_card("Tổng thu nhập", money(income),
+                       description=f"{(filtered_df['Loại'] == 'Thu nhập').sum()} khoản thu", key="stat_m_income")
+    with metric_cols[1]:
+        ui.metric_card("Tổng chi tiêu", money(expense),
+                       description=f"{(filtered_df['Loại'] == 'Chi tiêu').sum()} khoản chi", key="stat_m_expense")
+    with metric_cols[2]:
+        ui.metric_card("Chênh lệch thu – chi", money(balance),
+                       description="Dương là đang tiết kiệm được", key="stat_m_balance")
+    with metric_cols[3]:
+        ui.metric_card("Tỷ lệ chi / thu", f"{ratio:.1f}%" if ratio is not None else "—",
+                       description="Nên giữ dưới 80%", key="stat_m_ratio")
 
+    # 4. Biểu đồ dòng tiền theo kỳ
+    totals, order = _group_cashflow_by_period(filtered_df, period)
+    flow_df = pd.DataFrame({
+        "Kỳ": order,
+        "Thu nhập": [millions(v) for v in totals["Thu nhập"]],
+        "Chi tiêu": [millions(v) for v in totals["Chi tiêu"]],
+    })
+    balance_df = pd.DataFrame({
+        "Kỳ": order,
+        "Số dư tích lũy": [millions(v) for v in (totals["Thu nhập"] - totals["Chi tiêu"]).cumsum()],
+    })
+
+    chart_cols = st.columns([1.4, 1], gap="medium")
+    with chart_cols[0], palette("cashflow", "stat"):
+        ui.bar_chart(
+            flow_df,
+            x="Kỳ",
+            y={"Thu nhập": "Thu nhập", "Chi tiêu": "Chi tiêu"},
+            title=f"Dòng tiền theo {period.lower()}",
+            description="Đơn vị: triệu đồng",
+            key="stat_flow",
+        )
+    with chart_cols[1], palette("trend", "stat"):
+        ui.area_chart(
+            balance_df,
+            x="Kỳ",
+            y={"Số dư tích lũy": "Số dư tích lũy"},
+            title="Số dư tích lũy",
+            description="Thu trừ chi, cộng dồn theo thời gian (triệu đồng)",
+            key="stat_balance",
+        )
+
+    # 5. Chi tiêu theo danh mục + nhận xét
     expense_df = filtered_df[filtered_df["Loại"] == "Chi tiêu"]
-    trend_col, category_col = st.columns([1.45, 1])
-    with trend_col:
-        with st.container(border=True):
-            st.plotly_chart(
-                _build_cashflow_trend_chart(filtered_df, period),
-                use_container_width=True,
-                config={"displayModeBar": False},
-            )
-    with category_col:
-        with st.container(border=True):
-            if not expense_df.empty:
-                st.plotly_chart(
-                    _build_category_chart(expense_df),
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                )
-            else:
-                st.info(
-                    "Chưa có khoản chi tiêu nào trong thời gian này."
-                )
+    by_category = (
+        expense_df.groupby("Danh mục")["Số tiền"].sum().sort_values(ascending=False)
+    )
 
-    with st.container(border=True):
-        st.plotly_chart(
-            _build_cashflow_chart(filtered_df, period),
-            use_container_width=True,
-            config={"displayModeBar": False},
-        )
-
-    with st.expander("Xem số liệu thu chi từng tháng"):
-        monthly = filtered_df.copy()
-        monthly["Tháng"] = monthly["Ngày"].dt.to_period("M")
-        monthly_totals = monthly.pivot_table(
-            index="Tháng",
-            columns="Loại",
-            values="Số tiền",
-            aggfunc="sum",
-            fill_value=0,
-        ).reindex(columns=["Thu nhập", "Chi tiêu"], fill_value=0)
-        monthly_totals["Chênh lệch"] = (
-            monthly_totals["Thu nhập"] - monthly_totals["Chi tiêu"]
-        )
-        monthly_totals.index = [
-            f"{period.month:02d}/{period.year}"
-            for period in monthly_totals.index
-        ]
-        monthly_totals.index.name = "Tháng"
-        monthly_totals = monthly_totals.rename(
-            columns={
-                "Thu nhập": "Tổng thu nhập (VNĐ)",
-                "Chi tiêu": "Tổng chi tiêu (VNĐ)",
-                "Chênh lệch": "Chênh lệch (VNĐ)",
-            }
-        )
-        st.dataframe(
-            monthly_totals.reset_index(),
-            width="stretch",
-            hide_index=True,
-        )
-
-    st.subheader("Nhận xét tài chính")
-    with st.container(border=True):
-        if income > 0:
-            ratio = expense / income * 100
-            st.metric(
-                "Tỷ lệ chi tiêu trên thu nhập",
-                f"{ratio:.1f}%",
-            )
-            st.progress(min(ratio / 100, 1.0))
-
-            if ratio > 100:
-                st.error(
-                    "Chi tiêu đang vượt quá thu nhập "
-                    "trong khoảng thời gian đã chọn."
-                )
-            elif ratio >= 80:
-                st.warning(
-                    "Chi tiêu đang chiếm phần lớn thu nhập. "
-                    "Bạn nên cân nhắc kiểm soát các khoản chưa cần thiết."
-                )
-            else:
-                st.success(
-                    "Chi tiêu đang thấp hơn thu nhập. "
-                    "Bạn có thể cân nhắc dành phần chênh lệch "
-                    "cho tiết kiệm hoặc các mục tiêu tài chính."
-                )
+    cat_cols = st.columns([1.4, 1], gap="medium")
+    with cat_cols[0]:
+        if by_category.empty:
+            empty("Chưa có khoản chi", "Không có chi tiêu trong khoảng này.", key="stat_cat_empty")
         else:
-            st.info(
-                "Không có thu nhập trong khoảng thời gian này "
-                "nên chưa thể đánh giá tỷ lệ chi tiêu trên thu nhập."
+            with palette("category", "stat"):
+                ui.bar_chart(
+                    pd.DataFrame({
+                        "Danh mục": by_category.index,
+                        "Chi tiêu": [millions(v) for v in by_category.values],
+                    }),
+                    x="Danh mục",
+                    y={"Chi tiêu": "Chi tiêu"},
+                    title="Chi tiêu theo danh mục",
+                    description="Đơn vị: triệu đồng",
+                    key="stat_by_cat",
+                )
+    with cat_cols[1], st.container(border=True, key="card-stat-insight"):
+        st.markdown('<div class="section-head"><h3>Nhận xét tài chính</h3>'
+                    '<p>Tự động sinh từ dữ liệu đã lọc</p></div>', unsafe_allow_html=True)
+        if ratio is None:
+            empty("Chưa có thu nhập",
+                  "Không có thu nhập trong khoảng này nên chưa đánh giá được tỷ lệ chi tiêu.",
+                  key="stat_no_income")
+        else:
+            if ratio > 100:
+                level, title, text = "danger", "Chi tiêu vượt thu nhập", "Hãy xem lại các khoản chưa cần thiết."
+            elif ratio >= 80:
+                level, title, text = "warning", "Chi tiêu chiếm phần lớn thu nhập", "Nên kiểm soát các khoản chi lớn."
+            else:
+                level, title, text = "success", "Tài chính đang lành mạnh", "Có thể dành phần chênh lệch cho tiết kiệm."
+            with tone(level, "stat_ratio"):
+                ui.progress(min(ratio, 100), label=f"Tỷ lệ chi trên thu: {ratio:.1f}%", key="stat_ratio_bar")
+            ui.alert(title, text, variant="destructive" if level == "danger" else "default", key="stat_alert")
+        if not by_category.empty:
+            top_name, top_value = by_category.index[0], by_category.iloc[0]
+            ui.alert(
+                f"Chi nhiều nhất: {top_name}",
+                f"{money(top_value)} — chiếm {top_value / expense * 100:.1f}% tổng chi.",
+                key="stat_top",
             )
+            months = max(1, len(filtered_df["Ngày"].dt.to_period("M").unique()))
+            ui.alert(
+                "Chi trung bình mỗi tháng",
+                f"{money(expense / months)} trong {months} tháng đã chọn.",
+                key="stat_avg",
+            )
+
+    # 6. Bảng số liệu theo tháng
+    monthly = filtered_df.copy()
+    monthly["Tháng"] = monthly["Ngày"].dt.to_period("M")
+    monthly_totals = monthly.pivot_table(
+        index="Tháng",
+        columns="Loại",
+        values="Số tiền",
+        aggfunc="sum",
+        fill_value=0,
+    ).reindex(columns=["Thu nhập", "Chi tiêu"], fill_value=0)
+    monthly_totals["Chênh lệch"] = monthly_totals["Thu nhập"] - monthly_totals["Chi tiêu"]
+
+    with st.container(border=True, key="card-stat-table"):
+        st.markdown('<div class="section-head"><h3>Số liệu thu chi từng tháng</h3></div>',
+                    unsafe_allow_html=True)
+        records_table(
+            [
+                {
+                    "month": f"{p.month:02d}/{p.year}",
+                    "income": money(row["Thu nhập"]),
+                    "expense": money(row["Chi tiêu"]),
+                    "diff": money(row["Chênh lệch"]),
+                    "rate": (
+                        f"{(row['Thu nhập'] - row['Chi tiêu']) / row['Thu nhập'] * 100:.0f}%"
+                        if row["Thu nhập"] else "—"
+                    ),
+                }
+                for p, row in monthly_totals.iterrows()
+            ],
+            [("month", "Tháng", "left"), ("income", "Thu nhập", "right"),
+             ("expense", "Chi tiêu", "right"), ("diff", "Chênh lệch", "right"),
+             ("rate", "Tỷ lệ tiết kiệm", "right")],
+            key="stat_monthly_table",
+        )

@@ -1,22 +1,19 @@
 """Thông báo hiển thị ngay hoặc giữ qua lần rerun."""
 
 import streamlit as st
-import streamlit_antd_components as sac
 
 
 def _render_notification(kind, message):
-    colors = {
-        "success": "success",
-        "error": "error",
-        "warning": "warning",
-        "info": "info",
+    icons = {
+        "success": "✅",
+        "error": "❌",
+        "warning": "⚠️",
+        "info": "ℹ️",
     }
-    sac.alert(
-        label=message,
-        color=colors.get(kind, "info"),
-        icon=True,
-        variant="light",
-        radius="md",
+    st.toast(
+        message,
+        icon=icons.get(kind, icons["info"]),
+        duration="short",
     )
 
 

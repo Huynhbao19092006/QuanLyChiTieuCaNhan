@@ -1,16 +1,1 @@
-[data-testid="stMetric"] {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: var(--shadow);
-}
-
-[data-testid="stExpander"] {
-    border-color: var(--border);
-    border-radius: 14px;
-}
-
-[data-testid="stProgress"] > div > div {
-    background-color: var(--primary);
-}
+/* Style của trang statistics đã được gom vào style.css (giao diện shadcn). */

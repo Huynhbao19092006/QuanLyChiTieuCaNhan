@@ -1,6 +1,5 @@
-"""Trang đăng nhập và đăng ký."""
+"""Trang đăng nhập và đăng ký Sliding Sign In / Sign Up."""
 
-import time
 import streamlit as st
 
 from api_client import (
@@ -8,212 +7,183 @@ from api_client import (
     login as api_login,
     get_current_user,
     logout as api_logout,
+    request_password_reset_api,
+    confirm_password_reset_api,
 )
-from components.auth_lamp import auth_lamp
+from components.auth_sliding import auth_sliding
 from ui.helpers import get_api_error
 from ui.notifications import queue_notification, show_notification
 
 
+AUTH_MODES = {"Đăng nhập": "login", "Đăng ký": "register"}
+
+
 def show_auth_page():
-    if "auth_lamp_on" not in st.session_state:
-        st.session_state.auth_lamp_on = False
-    if "auth_mode" not in st.session_state:
-        st.session_state.auth_mode = "login"
-    if "auth_closing" not in st.session_state:
-        st.session_state.auth_closing = False
-    if st.session_state.auth_mode not in ("login", "register"):
-        st.session_state.auth_mode = "login"
-
-    component_value = auth_lamp(
-        lamp_on=bool(st.session_state.auth_lamp_on),
-        key="auth_lamp",
-    )
-
-    if isinstance(component_value, dict):
-        selected_lamp_on = component_value.get("lamp_on")
-        if isinstance(selected_lamp_on, bool):
-            previous_lamp_on = st.session_state.auth_lamp_on
-            st.session_state.auth_lamp_on = selected_lamp_on
-            if selected_lamp_on != previous_lamp_on:
-                if not selected_lamp_on:
-                    st.session_state.auth_mode = "login"
-                    st.session_state.auth_closing = True
-                else:
-                    st.rerun()
-
-    if not st.session_state.auth_lamp_on and not st.session_state.auth_closing:
+    reset_token = str(st.query_params.get("reset_token", "")).strip()
+    if reset_token:
+        _show_password_reset_form(reset_token)
         return
 
-    if st.session_state.auth_closing:
-        panel_key = "auth_form_panel_closing"
-    else:
-        panel_key = "auth_form_panel"
+    if st.session_state.get("auth_mode") not in ("login", "register"):
+        st.session_state.auth_mode = "login"
 
-    with st.container(border=True, key=panel_key):
-        st.markdown(
-            """
-            <div class="auth-brand">
-                <span class="auth-brand-mark">₫</span>
-                <span>
-                    <strong>Quản lý chi tiêu cá nhân</strong>
-                    <small>Tài chính rõ ràng · Cuộc sống chủ động</small>
-                </span>
-            </div>
-            <div class="auth-form-transition auth-mode-enter"></div>
-            """,
-            unsafe_allow_html=True,
-        )
+    error = st.session_state.pop("_auth_component_error", "")
+    result = auth_sliding(
+        mode=st.session_state.auth_mode,
+        error=error,
+        key="auth_sliding",
+    )
 
-        if st.session_state.auth_mode == "login":
-            _show_login_form()
-        else:
-            _show_register_form()
+    if not isinstance(result, dict):
+        return
 
-    if st.session_state.auth_closing:
-        time.sleep(0.65)
-        st.session_state.auth_closing = False
+    nonce = str(result.get("nonce", ""))
+    action = str(result.get("action", "")).strip()
+    if not nonce or not action:
+        return
+    if st.session_state.get("_auth_component_last_nonce") == nonce:
+        return
+
+    st.session_state._auth_component_last_nonce = nonce
+
+    if action == "switch_register":
+        st.session_state.auth_mode = "register"
         st.rerun()
-
-
-def _show_login_form():
-    st.subheader("Welcome back")
-    st.caption("Sign in để tiếp tục quản lý tài chính.")
-
-    username = st.text_input(
-        "Tên đăng nhập",
-        key="login_username",
-        placeholder="Nhập tên đăng nhập",
-    )
-    password = st.text_input(
-        "Mật khẩu",
-        type="password",
-        key="login_password",
-        placeholder="Nhập mật khẩu",
-    )
-
-    if st.button(
-        "Sign In",
-        type="primary",
-        width="stretch",
-        key="auth_submit_login",
-    ):
-        if not username.strip() or not password:
-            st.warning("Vui lòng nhập tên đăng nhập và mật khẩu.")
-        else:
-            try:
-                api_logout()
-                success, message = api_login(
-                    username.strip(),
-                    password,
+    elif action == "switch_login":
+        st.session_state.auth_mode = "login"
+        st.rerun()
+    elif action == "login":
+        _handle_login_payload(result)
+    elif action == "register":
+        _handle_register_payload(result)
+    elif action == "forgot_password":
+        email = str(result.get("email", "")).strip()
+        if email:
+            success, message = request_password_reset_api(email)
+            st.session_state._auth_component_error = get_api_error(message)
+            if success:
+                st.session_state._auth_component_error = (
+                    "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi."
                 )
-
-                if success:
-                    current_user = get_current_user()
-
-                    if current_user:
-                        st.session_state.user = current_user
-                        st.session_state.logged_in = True
-                        queue_notification(
-                            "success",
-                            "Đăng nhập thành công!",
-                        )
-                        st.rerun()
-                    else:
-                        api_logout()
-                        st.session_state.user = None
-                        st.session_state.logged_in = False
-                        st.error(
-                            "Không lấy được thông tin người dùng. "
-                            "Vui lòng thử lại."
-                        )
-                else:
-                    st.error(get_api_error(message))
-
-            except Exception as error:
-                st.error(f"Không thể đăng nhập: {error}")
-
-    switch_cols = st.columns([1, 1])
-    with switch_cols[0]:
-        st.caption("New here?")
-    with switch_cols[1]:
-        if st.button(
-            "Sign Up",
-            width="stretch",
-            key="auth_switch_register",
-        ):
-            st.session_state.auth_mode = "register"
             st.rerun()
 
 
-def _show_register_form():
-    st.subheader("Create account")
-    st.caption("Sign up để bắt đầu sử dụng hệ thống.")
-
-    new_username = st.text_input(
-        "Tên đăng nhập",
-        key="register_username",
-        placeholder="Nhập tên đăng nhập",
-    )
-    new_email = st.text_input(
-        "Email",
-        key="register_email",
-        placeholder="Nhập email",
-    )
-    new_password = st.text_input(
-        "Mật khẩu",
-        type="password",
-        key="register_password",
-        placeholder="Tạo mật khẩu",
-    )
-    confirm_password = st.text_input(
-        "Xác nhận mật khẩu",
-        type="password",
-        key="confirm_password",
-        placeholder="Nhập lại mật khẩu",
+def _show_password_reset_form(reset_token):
+    st.markdown(
+        """
+        <div style="max-width:480px;margin:80px auto;padding:28px;
+                    border:1px solid #e2e8f3;border-radius:12px;background:white">
+          <h2>Đặt lại mật khẩu</h2>
+          <p>Nhập mật khẩu mới cho tài khoản của bạn.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    if st.button(
-        "Sign Up",
-        type="primary",
-        width="stretch",
-        key="auth_submit_register",
-    ):
-        if not new_username.strip():
-            st.error("Vui lòng nhập tên đăng nhập.")
-        elif not new_email.strip():
-            st.error("Vui lòng nhập email.")
-        elif "@" not in new_email or "." not in new_email:
-            st.error("Email không đúng định dạng.")
-        elif not new_password:
-            st.error("Vui lòng nhập mật khẩu.")
-        elif len(new_password) < 8:
-            st.error("Mật khẩu nên có ít nhất 8 ký tự.")
+    with st.form("password_reset_confirm_form"):
+        new_password = st.text_input(
+            "Mật khẩu mới",
+            type="password",
+            help="Mật khẩu phải có từ 8 đến 128 ký tự.",
+        )
+        confirm_password = st.text_input(
+            "Nhập lại mật khẩu mới",
+            type="password",
+        )
+        submitted = st.form_submit_button("Đặt lại mật khẩu", type="primary")
+
+    if submitted:
+        if len(new_password) < 8 or len(new_password) > 128:
+            st.error("Mật khẩu mới cần có từ 8 đến 128 ký tự.")
         elif new_password != confirm_password:
-            st.error("Mật khẩu xác nhận không khớp.")
+            st.error("Mật khẩu nhập lại không khớp.")
         else:
-            try:
-                success, result = api_register(
-                    new_username.strip(),
-                    new_email.strip(),
-                    new_password,
-                )
+            success, message = confirm_password_reset_api(reset_token, new_password)
+            if success:
+                st.success(get_api_error(message))
+                st.query_params.clear()
+                st.session_state.auth_mode = "login"
+            else:
+                st.error(get_api_error(message))
 
-                if success:
-                    show_notification(
-                        "success",
-                        "Đăng ký tài khoản thành công!",
-                    )
-                    st.info("Bạn có thể chuyển sang tab Đăng nhập.")
-                else:
-                    st.error(get_api_error(result))
 
-            except Exception as error:
-                st.error(f"Không thể đăng ký: {error}")
+def _handle_login_payload(payload):
+    identifier = str(payload.get("identifier", "")).strip()
+    password = str(payload.get("password", ""))
 
-    if st.button(
-        "Back to Sign In",
-        width="stretch",
-        key="auth_switch_login",
-    ):
-        st.session_state.auth_mode = "login"
+    if not identifier or not password:
+        st.session_state._auth_component_error = (
+            "Vui lòng nhập email/tên đăng nhập và mật khẩu."
+        )
         st.rerun()
+        return
+
+    try:
+        api_logout()
+        success, message = api_login(identifier, password)
+        if not success:
+            st.session_state._auth_component_error = get_api_error(message)
+            st.rerun()
+            return
+
+        current_user = get_current_user()
+        if not current_user:
+            api_logout()
+            st.session_state.user = None
+            st.session_state.logged_in = False
+            st.session_state._auth_component_error = (
+                "Không lấy được thông tin người dùng. Vui lòng thử lại."
+            )
+            st.rerun()
+            return
+
+        st.session_state.user = current_user
+        st.session_state.logged_in = True
+        st.session_state.active_page = "Tổng quan"
+        st.session_state.sidebar_menu = "Tổng quan"
+        queue_notification("success", "Đăng nhập thành công!")
+        st.rerun()
+    except Exception as error:
+        st.session_state._auth_component_error = f"Không thể đăng nhập: {error}"
+        st.rerun()
+
+
+def _handle_register_payload(payload):
+    username = str(payload.get("username", "")).strip()
+    email = str(payload.get("email", "")).strip()
+    password = str(payload.get("password", ""))
+    confirm_password = str(payload.get("confirm_password", ""))
+
+    if len(username) < 3:
+        st.session_state._auth_component_error = (
+            "Tên đăng nhập cần ít nhất 3 ký tự."
+        )
+    elif "@" not in email or "." not in email:
+        st.session_state._auth_component_error = "Email không đúng định dạng."
+    elif len(password) < 8:
+        st.session_state._auth_component_error = (
+            "Mật khẩu cần ít nhất 8 ký tự."
+        )
+    elif password != confirm_password:
+        st.session_state._auth_component_error = (
+            "Mật khẩu nhập lại không khớp."
+        )
+    else:
+        try:
+            success, result = api_register(username, email, password)
+            if success:
+                show_notification(
+                    "success",
+                    "Đăng ký thành công! Hãy đăng nhập.",
+                    persist=True,
+                )
+                st.session_state.auth_mode = "login"
+                st.rerun()
+                return
+            st.session_state._auth_component_error = get_api_error(result)
+        except Exception as error:
+            st.session_state._auth_component_error = (
+                f"Không thể đăng ký: {error}"
+            )
+
+    st.rerun()

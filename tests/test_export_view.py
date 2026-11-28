@@ -104,16 +104,17 @@ class ExportViewTests(unittest.TestCase):
         app = self._render(([], []))
 
         self.assertEqual(len(app.download_button), 0)
-        self.assertTrue(app.get("component_instance"))
+        self.assertTrue(app.get("bidi_component"))
 
-    def test_populated_export_shows_csv_and_excel_downloads(self):
+    def test_populated_export_shows_csv_excel_and_pdf_downloads(self):
         app = self._render((self.transactions, self.categories))
 
         self.assertEqual(
             [button.label for button in app.download_button],
-            ["Tải xuống CSV", "Tải xuống Excel"],
+            ["Tải xuống CSV", "Tải xuống Excel", "Tải xuống PDF"],
         )
-        self.assertEqual(len(app.dataframe), 1)
+        # Bảng xem trước hiển thị bằng shadcn table (bidi_component)
+        self.assertTrue(app.get("bidi_component"))
 
 
 if __name__ == "__main__":

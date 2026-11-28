@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import text
+from sqlalchemy import LargeBinary, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import SQLModel, Session, create_engine
 
@@ -131,6 +131,35 @@ def check_database_connection():
 # 6. KHỞI TẠO CÁC BẢNG
 # ==================================================
 
+def _ensure_user_avatar_column(target_engine):
+    with target_engine.begin() as connection:
+        inspector = inspect(connection)
+        if "user" not in inspector.get_table_names():
+            return
+
+        if "avatar_data" in {
+            column["name"]
+            for column in inspector.get_columns("user")
+        }:
+            return
+
+        column_type = LargeBinary().compile(
+            dialect=connection.dialect
+        )
+        if connection.dialect.name == "postgresql":
+            connection.execute(text(
+                'ALTER TABLE "user" '
+                f"ADD COLUMN IF NOT EXISTS avatar_data {column_type} NULL"
+            ))
+        else:
+            connection.execute(text(
+                'ALTER TABLE "user" '
+                f"ADD COLUMN avatar_data {column_type} NULL"
+            ))
+
+    logger.info("Đã thêm cột ảnh đại diện cho tài khoản.")
+
+
 def create_db_and_tables():
 
     from models import Budget, User, Category, Transaction
@@ -141,6 +170,7 @@ def create_db_and_tables():
         raise RuntimeError(message)
 
     SQLModel.metadata.create_all(engine)
+    _ensure_user_avatar_column(engine)
 
     logger.info(
         "Khởi tạo database thành công."

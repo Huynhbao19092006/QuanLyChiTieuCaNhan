@@ -7,6 +7,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    LargeBinary,
     Numeric,
     UniqueConstraint,
 )
@@ -42,6 +43,24 @@ class User(SQLModel, table=True):
         max_length=255
     )
 
+    avatar_data: Optional[bytes] = Field(
+        default=None,
+        sa_column=Column(LargeBinary, nullable=True),
+    )
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
+class PasswordResetToken(SQLModel, table=True):
+    __tablename__ = "password_reset_token"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(unique=True, max_length=64)
+    expires_at: datetime = Field(index=True)
+    used_at: Optional[datetime] = Field(default=None)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

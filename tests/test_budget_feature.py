@@ -210,6 +210,7 @@ class BudgetFeatureTests(unittest.TestCase):
         self.assertEqual(chart.data[0].type, "pie")
         self.assertEqual(chart.data[0].hole, 0.66)
         self.assertEqual(chart.data[0].textinfo, "percent")
+        self.assertEqual(chart.layout.transition.duration, 620)
 
     def test_monthly_charts_include_interactive_income_and_expense_series(self):
         transactions = [
@@ -248,6 +249,12 @@ class BudgetFeatureTests(unittest.TestCase):
         )
         self.assertEqual(line_chart.data[0].type, "scatter")
         self.assertIn("%{y:,.0f}", line_chart.data[0].hovertemplate)
+        self.assertEqual(line_chart.layout.font.color, "#374151")
+        self.assertEqual(line_chart.layout.yaxis.gridcolor, "#e5e7eb")
+        self.assertEqual(line_chart.data[1].line.color, "#dc2626")
+        self.assertEqual(line_chart.layout.transition.duration, 620)
+        self.assertEqual(line_chart.layout.transition.easing, "cubic-in-out")
+        self.assertEqual(line_chart.data[0].fill, "tozeroy")
         self.assertEqual(bar_chart.data[0].type, "bar")
         self.assertEqual(bar_chart.layout.barmode, "group")
 

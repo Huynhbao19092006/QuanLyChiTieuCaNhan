@@ -4,16 +4,22 @@ import html
 import re
 
 import streamlit as st
-import streamlit_antd_components as sac
+import streamlit_shadcn_ui as ui
 
 from api_client import (
+    delete_avatar_api,
+    update_avatar_api,
     update_profile_api,
     change_password_api,
     logout as api_logout,
 )
-from ui.components import avatar_initials
+from ui.components import (
+    avatar_content,
+    current_avatar_data,
+)
 from ui.helpers import get_api_error, get_user_value, show_page_title
 from ui.notifications import queue_notification, show_notification
+from ui.shadcn import records_table
 
 
 def show_profile():
@@ -24,51 +30,135 @@ def show_profile():
 
     username = get_user_value("username") or "Chưa xác định"
     email = get_user_value("email") or ""
-    safe_avatar = avatar_initials(username)
+    user_id = get_user_value("id")
+    avatar_data = current_avatar_data(
+        user_id,
+        bool(get_user_value("has_avatar")),
+    )
+    safe_avatar = avatar_content(username, avatar_data)
+    if st.session_state.pop("_clear_profile_avatar_upload", False):
+        st.session_state.pop("profile_avatar_upload", None)
 
-    st.markdown(
-        f"""
-        <div class="profile-summary">
-            <div class="profile-avatar">{safe_avatar}</div>
-            <div>
-                <p class="profile-eyebrow">TÀI KHOẢN ĐANG ĐĂNG NHẬP</p>
+    info_col, settings_col = st.columns([1, 1.7], gap="medium")
+
+    with info_col, st.container(border=True, key="card-profile-summary"):
+        st.markdown(
+            f"""
+            <div class="profile-cover"></div>
+            <div class="profile-summary">
+                <div class="profile-avatar">{safe_avatar}</div>
                 <h2>{html.escape(str(username))}</h2>
                 <p>{html.escape(str(email))}</p>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
+        ui.badges(
+            [ui.BadgeItem("Tài khoản cá nhân", "secondary"), ui.BadgeItem("Bảo mật JWT", "outline")],
+            key="profile_badges",
+        )
+        st.markdown('<p class="field-label" style="margin-top:14px">Ảnh đại diện</p>', unsafe_allow_html=True)
+        st.caption(
+            "JPEG, PNG hoặc WebP · tối đa 2 MB. "
+            "Ảnh được thu nhỏ và lưu an toàn trong tài khoản."
+        )
+        uploaded_avatar = st.file_uploader(
+            "Chọn ảnh mới",
+            type=["jpg", "jpeg", "png", "webp"],
+            key="profile_avatar_upload",
+        )
+        save_avatar_col, delete_avatar_col = st.columns(2)
+        with save_avatar_col:
+            if st.button(
+                "Lưu ảnh đại diện",
+                type="primary",
+                disabled=uploaded_avatar is None,
+                width="stretch",
+            ):
+                image_data = uploaded_avatar.getvalue()
+                if len(image_data) > 2 * 1024 * 1024:
+                    st.error("Ảnh đại diện không được lớn hơn 2 MB.")
+                elif not uploaded_avatar.type:
+                    st.error("Không xác định được định dạng ảnh.")
+                else:
+                    success, result = update_avatar_api(
+                        image_data,
+                        uploaded_avatar.name,
+                        uploaded_avatar.type,
+                    )
+                    if success:
+                        st.session_state["_avatar_user_id"] = user_id
+                        st.session_state["_avatar_loaded"] = True
+                        st.session_state["avatar_data"] = result
+                        st.session_state["avatar_load_error"] = None
+                        st.session_state[
+                            "_clear_profile_avatar_upload"
+                        ] = True
+                        user = st.session_state.get("user")
+                        if isinstance(user, dict):
+                            user["has_avatar"] = True
+                        queue_notification(
+                            "success",
+                            "Cập nhật ảnh đại diện thành công!",
+                        )
+                        st.rerun()
+                    else:
+                        st.error(get_api_error(result))
+        with delete_avatar_col:
+            if st.button(
+                "Xóa ảnh",
+                disabled=not bool(avatar_data),
+                width="stretch",
+            ):
+                success, result = delete_avatar_api()
+                if success:
+                    st.session_state["_avatar_user_id"] = user_id
+                    st.session_state["_avatar_loaded"] = True
+                    st.session_state["avatar_data"] = None
+                    st.session_state["avatar_load_error"] = None
+                    user = st.session_state.get("user")
+                    if isinstance(user, dict):
+                        user["has_avatar"] = False
+                    queue_notification(
+                        "success",
+                        "Đã xóa ảnh đại diện.",
+                    )
+                    st.rerun()
+                else:
+                    st.error(get_api_error(result))
+    avatar_error = st.session_state.get("avatar_load_error")
+    if avatar_error:
+        st.warning(
+            "Không thể tải ảnh đại diện: "
+            f"{html.escape(str(avatar_error))}"
+        )
 
-    sac.tags(
-        [
-            sac.Tag(
-                label="Tài khoản cá nhân",
-                icon=sac.AntIcon("UserOutlined"),
-                color="#df527f",
-            ),
-            sac.Tag(
-                label="Bảo mật",
-                icon=sac.AntIcon("SafetyCertificateOutlined"),
-                color="#4d9b7a",
-            ),
-        ],
-        size="sm",
-        radius="lg",
-    )
-    active_profile_tab = sac.tabs(
-        ["Thông tin tài khoản", "Bảo mật"],
-        index=0,
-        variant="outline",
-        color="#df527f",
-        use_container_width=True,
-        key="profile_tabs_antd",
-    )
+    with settings_col, st.container(border=True, key="card-profile-settings"):
+        active_profile_tab = ui.tabs(
+            ["Thông tin tài khoản", "Bảo mật"],
+            value="Thông tin tài khoản",
+            key="profile_tabs",
+        )
+        if active_profile_tab == "Thông tin tài khoản":
+            records_table(
+                [
+                    {"field": "Mã người dùng", "value": f"#{user_id}"},
+                    {"field": "Tên đăng nhập", "value": str(username)},
+                    {"field": "Email", "value": str(email) or "—"},
+                    {"field": "Ảnh đại diện", "value": "Đã có" if avatar_data else "Chưa có"},
+                ],
+                [("field", "Thông tin", "left"), ("value", "Giá trị", "left")],
+                key="profile_info_table",
+            )
+        _render_profile_tab(active_profile_tab, email)
 
+
+def _render_profile_tab(active_profile_tab, email):
+    """Nội dung tab bên phải: cập nhật email hoặc đổi mật khẩu."""
     if active_profile_tab == "Thông tin tài khoản":
-        with st.container(border=True):
-            st.subheader("Cập nhật email")
-            st.caption("Thay đổi địa chỉ dùng cho tài khoản.")
+        with st.container():
+            st.markdown('<div class="section-head"><h3>Cập nhật email</h3>'
+                        '<p>Thay đổi địa chỉ dùng cho tài khoản.</p></div>', unsafe_allow_html=True)
             with st.form("update_email_form"):
                 st.text_input(
                     "Email hiện tại",
@@ -108,9 +198,9 @@ def show_profile():
                             st.error(get_api_error(result))
 
     elif active_profile_tab == "Bảo mật":
-        with st.container(border=True):
-            st.subheader("Đổi mật khẩu")
-            st.caption("Cập nhật mật khẩu để bảo vệ tài khoản.")
+        with st.container():
+            st.markdown('<div class="section-head"><h3>Đổi mật khẩu</h3>'
+                        '<p>Sau khi đổi, bạn cần đăng nhập lại.</p></div>', unsafe_allow_html=True)
             with st.form("change_password_form"):
                 current_password = st.text_input(
                     "Mật khẩu hiện tại",

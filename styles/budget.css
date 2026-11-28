@@ -1,13 +1,1 @@
-[data-testid="stProgress"] > div > div {
-    background: var(--primary);
-}
-
-.budget-over-limit {
-    color: var(--danger);
-}
-
-@media (min-width: 1000px) {
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        padding: 18px 22px;
-    }
-}
+/* Style của trang budget đã được gom vào style.css (giao diện shadcn). */

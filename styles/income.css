@@ -1,7 +1,1 @@
-[data-testid="stMetric"] {
-    border-top: 3px solid var(--primary);
-}
-
-.stButton > button[kind="primary"] {
-    background: linear-gradient(135deg, #e66c91, #d84a76);
-}
+/* Style của trang income đã được gom vào style.css (giao diện shadcn). */
